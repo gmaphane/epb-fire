@@ -58,6 +58,15 @@ export const satName = (source: string) =>
 /** "14:03 UTC (GMT)": Ghana keeps GMT all year, so UTC is local time. */
 export const satTime = (iso: string) => `${new Date(iso).toISOString().slice(11, 16)} UTC (GMT)`;
 
+/** Short title that leads with the compartment, so it survives a narrow screen: "Fire near C078 · 1.5 km",
+ *  "Fire inside B104", or "Satellite fire near the estate" when no compartment is known. */
+export function satNear(d: Pick<Detection, 'compartment' | 'distance_m'>): string {
+  if (!d.compartment || d.distance_m == null) return 'Satellite fire near the estate';
+  const m = Number(d.distance_m);
+  if (m < 1) return `Fire inside ${d.compartment}`;
+  return `Fire near ${d.compartment} · ${m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`}`;
+}
+
 /** "425 m from B121" / "Inside B104" / "1.4 km from C011". */
 export function satWhere(d: Pick<Detection, 'compartment' | 'distance_m'>): string {
   if (!d.compartment || d.distance_m == null) return 'near the estate';

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { markAnnounced, pickSatAlerts, satLevel, satName, satTime, satWhere, SAT_ALERT } from '../src/core/satAlerts';
+import { markAnnounced, pickSatAlerts, satLevel, satName, satNear, satTime, satWhere, SAT_ALERT } from '../src/core/satAlerts';
 import type { Detection } from '../src/core/types';
 
 const NOW = Date.parse('2026-11-09T20:00:00Z');
@@ -52,6 +52,13 @@ describe('satellite fire alert rules', () => {
   it('the announced list forgets entries after a few days', () => {
     const old = { stale: new Date(NOW - (SAT_ALERT.KEEP_H + 1) * 3600_000).toISOString(), keep: new Date(NOW - 3600_000).toISOString() };
     expect(Object.keys(markAnnounced(old, [], NOW))).toEqual(['keep']);
+  });
+
+  it('short title leads with the compartment (survives a narrow screen)', () => {
+    expect(satNear({ compartment: 'C078', distance_m: 1500 })).toBe('Fire near C078 · 1.5 km');
+    expect(satNear({ compartment: 'C078', distance_m: 600 })).toBe('Fire near C078 · 600 m');
+    expect(satNear({ compartment: 'B104', distance_m: 0 })).toBe('Fire inside B104');
+    expect(satNear({ compartment: null, distance_m: null })).toBe('Satellite fire near the estate');
   });
 
   it('wording', () => {

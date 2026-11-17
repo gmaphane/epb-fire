@@ -25,7 +25,7 @@ import { CONFIG, IS_DEMO } from '../config';
 import { fmtDd, fmtDms, toUtm30 } from '../core/geo';
 import { radioDigits } from '../core/coords';
 import { metaGet, metaSet } from '../core/db';
-import { markAnnounced, pickSatAlerts, pixelHalfM, satName, satTime, satWhere, type Announced } from '../core/satAlerts';
+import { markAnnounced, pickSatAlerts, pixelHalfM, satName, satNear, satTime, satWhere, type Announced } from '../core/satAlerts';
 import type { Detection } from '../core/types';
 import { barrierSentence } from '../../supabase/functions/_shared/barriers';
 
@@ -148,7 +148,7 @@ function SatFireAlert() {
     } else {
       setNear({ d: p.near[0], more: p.near.length - 1 });
       chime();
-      shadeNotify(`Satellite fire detection ${satWhere(p.near[0])}`, `${satTime(p.near[0].acq_time)} · unverified`, 'map?det=' + p.near[0].id);
+      shadeNotify(satNear(p.near[0]), `${satWhere(p.near[0]).replace(/^./, (x) => x.toUpperCase())} · ${satTime(p.near[0].acq_time)} · unverified`, 'map?det=' + p.near[0].id);
     }
   }, [detections, ready]);
   useEffect(() => { if (!near) return; const t = setTimeout(() => setNear(null), 30_000); return () => clearTimeout(t); }, [near]);
@@ -182,7 +182,7 @@ function SatFireAlert() {
       <div class="rounded-[24px] bg-card shadow-l3 border border-line p-3 pr-2 flex items-center gap-3">
         <span class="w-11 h-11 rounded-full flex items-center justify-center shrink-0 bg-sat-bg text-sat"><Satellite size={20} /></span>
         <button class="flex-1 min-w-0 text-left" onClick={() => { setNear(null); go('map?det=' + near.d.id); }}>
-          <span class="block text-[16px] font-semibold truncate">Satellite fire {satWhere(near.d)}</span>
+          <span data-testid="sat-alert-title" class="block text-[16px] font-semibold leading-snug line-clamp-2">{satNear(near.d)}</span>
           <span class="block text-[13px] text-muted truncate">{satTime(near.d.acq_time)} · {near.d.confidence} confidence · unverified{near.more > 0 ? ` · +${near.more} more` : ''}</span>
         </button>
         <button class="press h-10 px-4 rounded-pill bg-brand text-on-brand text-[14px] font-semibold shrink-0" onClick={() => { setNear(null); go('map?det=' + near.d.id); }}>View</button>

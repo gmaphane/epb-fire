@@ -53,7 +53,7 @@ const conf = (src: string, c: string) => {
   return ({ l: 'low', n: 'nominal', h: 'high' } as Record<string, string>)[c?.toLowerCase()] ?? c;
 };
 const satName = (s: string) => s.replace(/_NRT$/, '').replace(/_/g, ' ').replace(/NOAA(\d+)/, 'NOAA-$1').replace('SNPP', 'S-NPP');
-const where = (code: string, m: number) => (m < 1 ? `inside ${code}` : `${m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`} from ${code}`);
+const near = (m: number) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`);
 
 type Rec = { id: string; source: string; acq_time: string; confidence: string; frp: number | null; lat: number; lon: number; promoted_incident_id: null; client_updated_at: string; compartment?: string | null; block?: string | null; distance_m?: number | null; barriers?: BarrierSummary | null };
 
@@ -159,10 +159,11 @@ Deno.serve(async (req) => {
     const comps = [...new Set(hits.map((h) => h.code))];
     const within1 = hits.filter((h) => h.urgent).length;
     push = await sendPush(await users({ all: true }), {
+      // the compartment comes first so it survives a narrow lock screen: "Fire near C078 · 1.5 km"
       title: f.dist > ALERT_WITHIN_M
-        ? `Watch: satellite fire ${where(f.code, f.dist)}`
-        : `Satellite fire detection ${where(f.code, f.dist)}` + (within1 > 1 ? ` (+${within1 - 1} more within 1 km)` : '') + (f.seen ? ' (repeat)' : ''),
-      body: `${f.block ?? 'Estate'}${lv ? ` · fire danger ${LABEL[lv]}` : ''} · ${satName(f.d.source)} pass ${hhmm} UTC (GMT) · ${f.d.confidence} confidence · ${dd(f.d.lat, f.d.lon)}.` +
+        ? `Watch: fire near ${f.code} · ${near(f.dist)}`
+        : (f.dist < 1 ? `Fire inside ${f.code}` : `Fire near ${f.code} · ${near(f.dist)}`) + (within1 > 1 ? ` (+${within1 - 1} more within 1 km)` : '') + (f.seen ? ' (repeat)' : ''),
+      body: `Satellite detection · ${f.block ?? 'Estate'}${lv ? ` · fire danger ${LABEL[lv]}` : ''} · ${satName(f.d.source)} pass ${hhmm} UTC (GMT) · ${f.d.confidence} confidence · ${dd(f.d.lat, f.d.lon)}.` +
         `${f.d.barriers ? ` ${barrierSentence(f.d.barriers, f.code)}` : ''}${repeat}${hits.length > 1 ? ` Also near ${comps.slice(0, 4).join(', ')}.` : ''} Unverified: check before calling crews.`,
       url: `/#/map?det=${f.d.id}`, tag: `satfire-${f.code}`, urgent, kind: 'hotspot',
     });
