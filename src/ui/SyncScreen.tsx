@@ -204,6 +204,17 @@ function AlertsCard() {
           : <Button kind="primary" testid="alerts-enable" disabled={busy || st === 'demo' || st === 'unsupported'} onClick={() => void run(enablePush)}>Turn on alerts</Button>}
         <Button disabled={busy || st !== 'on'} onClick={() => void run(sendTestPush)}>Send test alert</Button>
       </div>
+      {st === 'on' && (
+        <details class="mt-3 text-[13px] text-muted" data-testid="alerts-help">
+          <summary class="cursor-pointer font-semibold text-ink">Alerts not arriving when the app is closed?</summary>
+          <ul class="mt-2 space-y-1.5 list-disc pl-5 leading-snug">
+            <li><b>Android:</b> Settings → Apps → Chrome (or EmberWatch) → Battery → <b>Unrestricted</b>. Battery saver and "sleeping apps" hold back alerts.</li>
+            <li>Settings → Apps → Chrome → Notifications: allow, and set EmberWatch alerts to <b>sound / pop on screen</b>.</li>
+            <li><b>iPhone:</b> alerts only work when EmberWatch is opened from its Home Screen icon (not from Safari), and Focus / Do Not Disturb is off.</li>
+            <li>Press <b>Send test alert</b>, lock the phone, and check it rings within a minute.</li>
+          </ul>
+        </details>
+      )}
     </Card>
   );
 }

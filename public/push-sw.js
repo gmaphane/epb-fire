@@ -18,6 +18,19 @@ self.addEventListener('push', (event) => {
     data: { url: m.url || '/#/map' },
   }));
 });
+// The browser renewed (or dropped) this phone's push address. Subscribe again with the same server key and ask
+// any open copy of the app to register the new address; otherwise the app does it the next time it opens.
+self.addEventListener('pushsubscriptionchange', (event) => {
+  event.waitUntil((async () => {
+    try {
+      const opts = (event.oldSubscription && event.oldSubscription.options) || null;
+      if (opts && opts.applicationServerKey) await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: opts.applicationServerKey });
+    } catch (e) { /* the app re-registers when next opened */ }
+    const cs = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    cs.forEach((c) => c.postMessage({ type: 'ew-resubscribe' }));
+  })());
+});
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const url = (event.notification.data && event.notification.data.url) || '/#/map';

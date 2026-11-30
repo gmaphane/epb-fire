@@ -7,6 +7,7 @@ import { getState, hydrate, setState, startStoreSync } from './core/store';
 import { SyncEngine } from './core/sync';
 import { setPresence, startPresence } from './core/presence';
 import type { Me } from './core/types';
+import { refreshPush } from './core/push';
 
 export const remote: Remote = IS_DEMO ? new MemoryRemote({ latencyMs: 150 }) : new SupabaseRemote();
 export const engine = new SyncEngine(remote);
@@ -18,8 +19,17 @@ function begin() {
   gps.start(); // warm the GNSS fix as early as possible
   engine.start();
   void startPresence();
-  // a push reached this phone while the app is open: fetch the new record now rather than waiting for the next poll
-  try { navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data?.type === 'ew-push') void engine.kick(true); }); } catch { /* no SW */ }
+  // a push reached this phone while the app is open: fetch the new record now rather than waiting for the next poll;
+  // the browser renewed this phone's push address: register the new one with the server straight away
+  try {
+    navigator.serviceWorker?.addEventListener('message', (e) => {
+      if (e.data?.type === 'ew-push') void engine.kick(true);
+      if (e.data?.type === 'ew-resubscribe') void refreshPush(true);
+    });
+  } catch { /* no SW */ }
+  // keep alerts registered (silent; no prompt): now, and whenever the app comes back on screen
+  void refreshPush(true);
+  try { document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void refreshPush(); }); } catch { /* tests */ }
 }
 
 export async function startApp() {

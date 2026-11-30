@@ -25,6 +25,22 @@ export interface Remote {
   /** All ids currently on the server (reference tables only), to drop rows deleted there. */
   listIds(table: TableName): Promise<string[]>;
   subscribe(onRow: (table: TableName, row: Record<string, any>) => void): () => void;
+  /** Re-open the live-update channel if it dropped (phone slept, signal lost). Optional. */
+  reconnect?(): void;
+}
+
+/**
+ * Every request to the server gets a time limit, including the ones the Supabase client makes on its own
+ * (sign-in refresh, functions). Without it, a request that never answers (weak signal, phone waking up) left the
+ * sync engine waiting for ever, so nothing synced until the app was reopened.
+ */
+export const REQUEST_TIMEOUT_MS = 20_000;
+export function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
+  const timeout = AbortSignal.timeout?.(REQUEST_TIMEOUT_MS);
+  if (!timeout) return fetch(input, init);
+  const any = (AbortSignal as unknown as { any?: (s: AbortSignal[]) => AbortSignal }).any;
+  const signal = init.signal ? (any ? any([init.signal, timeout]) : init.signal) : timeout;
+  return fetch(input, { ...init, signal });
 }
 
 const TIMEOUT_MS = 15_000;
@@ -47,6 +63,7 @@ export class SupabaseRemote implements Remote {
     this.client = createClient(CONFIG.supabaseUrl, CONFIG.supabaseAnonKey, {
       auth: { persistSession: true, autoRefreshToken: true },
       realtime: { params: { eventsPerSecond: 10 } },
+      global: { fetch: fetchWithTimeout },
     });
   }
 
@@ -139,16 +156,52 @@ export class SupabaseRemote implements Remote {
     }
   }
 
-  subscribe(onRow: (table: TableName, row: Record<string, any>) => void) {
-    let ch = this.client.channel('epb-live');
+  /**
+   * Live updates. The channel is re-opened when it errors, times out or closes (phone asleep, signal lost),
+   * with a growing delay, and on reconnect() (app back on screen, network back). Rows missed while it was down
+   * are fetched by the normal pull that runs at the same moments.
+   */
+  private live: { onRow: (table: TableName, row: Record<string, any>) => void; ch: ReturnType<SupabaseClient['channel']> | null; ok: boolean; tries: number; timer: ReturnType<typeof setTimeout> | null; stopped: boolean } | null = null;
+  private open() {
+    const L = this.live;
+    if (!L || L.stopped) return;
+    if (L.ch) void this.client.removeChannel(L.ch);
+    let ch = this.client.channel('epb-live-' + Date.now());
     for (const t of REALTIME) {
       ch = ch.on('postgres_changes', { event: '*', schema: 'public', table: t }, (p: any) => {
-        if (p.new && p.new.id) onRow(t, p.new);
+        if (p.new && p.new.id) L.onRow(t, p.new);
       });
     }
-    ch.subscribe();
+    L.ch = ch;
+    L.ok = false;
+    ch.subscribe((status: string) => {
+      if (L.ch !== ch || L.stopped) return;
+      if (status === 'SUBSCRIBED') { L.ok = true; L.tries = 0; return; }
+      if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        L.ok = false;
+        if (L.timer) return;
+        const wait = Math.min(60_000, 2_000 * 2 ** L.tries++);
+        L.timer = setTimeout(() => { L.timer = null; this.open(); }, wait);
+      }
+    });
+  }
+  subscribe(onRow: (table: TableName, row: Record<string, any>) => void) {
+    this.live = { onRow, ch: null, ok: false, tries: 0, timer: null, stopped: false };
+    this.open();
     return () => {
-      void this.client.removeChannel(ch);
+      const L = this.live;
+      if (!L) return;
+      L.stopped = true;
+      if (L.timer) clearTimeout(L.timer);
+      if (L.ch) void this.client.removeChannel(L.ch);
+      this.live = null;
     };
+  }
+  reconnect() {
+    const L = this.live;
+    if (!L || L.stopped || L.ok) return;
+    if (L.timer) { clearTimeout(L.timer); L.timer = null; }
+    L.tries = 0;
+    this.open();
   }
 }

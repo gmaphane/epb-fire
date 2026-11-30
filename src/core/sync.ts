@@ -35,6 +35,8 @@ export interface SyncState {
 }
 
 const OVERLAP_MS = 5000;
+/** A sync round that takes longer than this is abandoned so the next one can start (it never blocks syncing again). */
+const CYCLE_LIMIT_MS = 90_000;
 /** Reference tables are edited/deleted on the server (by admins or loaders); phones must mirror deletions. */
 const REFERENCE: TableName[] = ['compartments', 'roads', 'assets', 'map_layers', 'crews', 'detections', 'fire_danger', 'fuel_dryness', 'feed_status', 'risk_config'];
 const PRUNE_EVERY_MS = 5 * 60_000; // re-read a little behind the cursor so late-committing rows are not missed
@@ -53,6 +55,7 @@ export class SyncEngine {
     simulateOffline: (() => { try { return sessionStorage.getItem('epb.simOffline') === '1'; } catch { return false; } })(),
   };
   private failStreak = 0;
+  private generation = 0;
   private again = false;
   private timers: ReturnType<typeof setInterval>[] = [];
   private lastPull = 0;
@@ -103,10 +106,10 @@ export class SyncEngine {
       document.removeEventListener('visibilitychange', this.onVisible);
     }
   }
-  private onOnline = () => void this.kick(true);
+  private onOnline = () => { this.remote.reconnect?.(); void this.kick(true); };
   private onOffline = () => this.set({ reachable: false });
   private onVisible = () => {
-    if (document.visibilityState === 'visible') void this.kick(false);
+    if (document.visibilityState === 'visible') { this.remote.reconnect?.(); void this.kick(true); }
   };
 
   async refreshCounts() {
@@ -141,14 +144,22 @@ export class SyncEngine {
       return;
     }
     this.set({ running: true });
+    const gen = ++this.generation;
     try {
       do {
         this.again = false;
-        await this.cycle();
-      } while (this.again && this.failStreak === 0);
+        // watchdog: a round that hangs is abandoned (its requests time out on their own) and counted as a failure
+        let timer: ReturnType<typeof setTimeout> | null = null;
+        const limit = new Promise<'timeout'>((res) => { timer = setTimeout(() => res('timeout'), CYCLE_LIMIT_MS); });
+        const r = await Promise.race([this.cycle().then(() => 'done' as const), limit]);
+        if (timer) clearTimeout(timer);
+        if (r === 'timeout') { this.fail(new RemoteError('network', 'Sync took too long')); break; }
+      } while (this.again && this.failStreak === 0 && gen === this.generation);
     } finally {
-      await this.refreshCounts();
-      this.set({ running: false });
+      if (gen === this.generation) {
+        await this.refreshCounts();
+        this.set({ running: false });
+      }
     }
   }
 

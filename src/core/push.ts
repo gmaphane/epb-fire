@@ -35,6 +35,34 @@ export async function enablePush(): Promise<PushState> {
   if (!sb) return 'demo';
   const perm = await Notification.requestPermission();
   if (perm !== 'granted') return perm === 'denied' ? 'blocked' : 'off';
+  return register();
+}
+
+/**
+ * Keep this phone's alert registration alive, silently (no permission prompt): if alerts were allowed, make sure
+ * the browser still has a push subscription and the server still has it. Browsers renew push addresses from time
+ * to time and the server drops addresses that stopped working; before this, a phone could stop receiving alerts
+ * until someone pressed "Turn on alerts" again. Runs at start-up and when the app comes back on screen, at most
+ * every REFRESH_MS (or straight away when the browser says the subscription changed).
+ */
+const REFRESH_MS = 6 * 3600_000;
+let lastRefresh = 0;
+export async function refreshPush(force = false): Promise<PushState | null> {
+  try {
+    if (!pushSupported() || !client() || Notification.permission !== 'granted') return null;
+    if (!force && Date.now() - lastRefresh < REFRESH_MS) return null;
+    const { data } = await client()!.auth.getSession();
+    if (!data.session) return null;
+    lastRefresh = Date.now();
+    return await register();
+  } catch {
+    lastRefresh = 0; // try again next time
+    return null;
+  }
+}
+
+async function register(): Promise<PushState> {
+  const sb = client()!;
   const reg = await navigator.serviceWorker.ready;
   let { data: cfg } = await sb.from('app_config').select('v').eq('k', 'vapid_public').maybeSingle();
   if (!cfg) {
