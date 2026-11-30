@@ -299,6 +299,8 @@ export class MapController {
     // label visibility and collisions depend on zoom
     this.map.on('zoomend', () => { if (this.last) { this.renderAssets(this.last.s, this.last.o); this.renderCompLabels(this.last.s); this.renderCrews(this.last.s); } });
     this.map.attributionControl.setPrefix('');
+    this.fixPointer();
+    this.map.on('popupopen popupclose tooltipopen zoomend viewreset', () => this.syncOverlayRotation());
     // "Record field check" buttons live in popup HTML: wire them when a popup opens
     this.map.on('popupopen', (e: L.PopupEvent) => {
       const btn = e.popup.getElement()?.querySelector<HTMLButtonElement>('[data-barrier-id]');
@@ -336,9 +338,13 @@ export class MapController {
       this.rot = null;
       el.classList.remove('map-rot');
       for (const k of ['width', 'height', 'left', 'top', 'right', 'bottom', 'transform', '--map-bearing']) el.style.removeProperty(k);
+      const c0 = m.getCenter();
       m.dragging.enable();
       Object.assign(m.options, { touchZoom: true, scrollWheelZoom: true, doubleClickZoom: true });
       m.invalidateSize({ pan: false });
+      m.setView(c0, m.getZoom(), { animate: false });
+      this.syncOverlayRotation();
+      this.onRotate?.(null);
       return;
     }
     const parent = el.parentElement!;
@@ -360,8 +366,90 @@ export class MapController {
     this.rot = { side, cy, deg };
     el.style.transform = `rotate(${-deg}deg)`;
     el.style.setProperty('--map-bearing', `${deg}deg`);
+    this.syncOverlayRotation();
+    this.onRotate?.(((deg % 360) + 360) % 360);
   }
   get rotated() { return !!this.rot; }
+  get bearing() { return this.rot ? ((this.rot.deg % 360) + 360) % 360 : 0; }
+  /** Told whenever the map turns (degrees, null = north up), e.g. to turn the compass dial. */
+  onRotate: ((deg: number | null) => void) | null = null;
+
+  /**
+   * Taps and clicks on a turned map: Leaflet measures the pointer against the element's on-screen box, which is
+   * wrong once the element is rotated, so canvas shapes (compartments, roads, firebreaks) and map clicks would hit
+   * the wrong place. Map the pointer back into the unrotated map first.
+   */
+  private fixPointer() {
+    const m = this.map as L.Map & { mouseEventToContainerPoint: (e: MouseEvent) => L.Point };
+    const orig = m.mouseEventToContainerPoint.bind(m);
+    m.mouseEventToContainerPoint = (e: MouseEvent) => {
+      if (!this.rot) return orig(e);
+      const r = m.getContainer().getBoundingClientRect();
+      const x = e.clientX - (r.left + r.width / 2), y = e.clientY - (r.top + r.height / 2);
+      const a = (this.rot.deg * Math.PI) / 180;
+      return L.point(x * Math.cos(a) - y * Math.sin(a) + this.rot.side / 2, x * Math.sin(a) + y * Math.cos(a) + this.rot.side / 2);
+    };
+  }
+
+  /** Pop-ups and tooltips stay upright on a turned map: their pane turns back around the open one's anchor. */
+  private syncOverlayRotation() {
+    for (const [pane, layer] of [['popupPane', (this.map as any)._popup], ['tooltipPane', null]] as const) {
+      const el = this.map.getPane(pane) as HTMLElement | undefined;
+      if (!el) continue;
+      if (!this.rot || !layer?.getLatLng) { el.style.removeProperty('rotate'); continue; }
+      const p = this.map.latLngToLayerPoint(layer.getLatLng());
+      el.style.transformOrigin = `${p.x}px ${p.y}px`;
+      el.style.setProperty('rotate', `${this.rot.deg}deg`);
+    }
+  }
+
+  /**
+   * Turn the map by hand (main map): two-finger twist turns it; with the map turned, one-finger drag pans in the
+   * direction you drag (Leaflet's own drag assumes north up). Ending a twist within 6° of north snaps back to
+   * north up with normal behaviour. resetNorth() from the compass button does the same.
+   */
+  private manual = false;
+  enableManualRotate() {
+    if (this.manual) return;
+    this.manual = true;
+    const el = this.map.getContainer();
+    const ang = (t: TouchList) => (Math.atan2(t[1].clientY - t[0].clientY, t[1].clientX - t[0].clientX) * 180) / Math.PI;
+    let twist: { a0: number; deg0: number; on: boolean } | null = null;
+    let pan: { x: number; y: number } | null = null;
+    const panBy = (dx: number, dy: number) => {
+      const a = ((this.rot?.deg ?? 0) * Math.PI) / 180;
+      this.map.panBy([-(dx * Math.cos(a) - dy * Math.sin(a)), -(dx * Math.sin(a) + dy * Math.cos(a))], { animate: false });
+    };
+    el.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 2) { twist = { a0: ang(e.touches), deg0: this.rot?.deg ?? 0, on: false }; pan = null; }
+      else if (e.touches.length === 1 && this.rot) pan = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    }, { passive: true });
+    el.addEventListener('touchmove', (e) => {
+      if (twist && e.touches.length === 2) {
+        const d = ((ang(e.touches) - twist.a0 + 540) % 360) - 180;
+        if (!twist.on && Math.abs(d) > 12) twist.on = true; // a deliberate twist, not a pinch
+        if (twist.on) { el.classList.add('map-rot-live'); this.setRotation(twist.deg0 - d, 0.5); }
+      } else if (pan && e.touches.length === 1 && this.rot) {
+        const t = e.touches[0];
+        panBy(t.clientX - pan.x, t.clientY - pan.y);
+        pan = { x: t.clientX, y: t.clientY };
+      }
+    }, { passive: true });
+    el.addEventListener('touchend', (e) => {
+      if (twist && e.touches.length < 2) {
+        el.classList.remove('map-rot-live');
+        if (twist.on && this.rot) { const b = this.bearing; if (b < 6 || b > 354) this.setRotation(null); }
+        twist = null;
+      }
+      if (e.touches.length === 0) pan = null;
+    }, { passive: true });
+    // mouse drag on a turned map (desktop)
+    let mouse: { x: number; y: number } | null = null;
+    el.addEventListener('mousedown', (e) => { if (this.rot && e.button === 0) mouse = { x: e.clientX, y: e.clientY }; });
+    window.addEventListener('mousemove', (e) => { if (mouse && this.rot) { panBy(e.clientX - mouse.x, e.clientY - mouse.y); mouse = { x: e.clientX, y: e.clientY }; } });
+    window.addEventListener('mouseup', () => { mouse = null; });
+  }
+  resetNorth() { this.setRotation(null); }
 
   setMe(fix: GpsFix | null, heading?: number | null) {
     if (!fix) return;

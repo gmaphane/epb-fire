@@ -123,6 +123,7 @@ export function MapScreen() {
   const [selDet, setSelDet] = useState<string | null>(null);
   const [selHaz, setSelHaz] = useState<string | null>(null);
   const [selCmp, setSelCmp] = useState<string | null>(null);
+  const [bearing, setBearing] = useState<number | null>(null); // map turned by hand (null = north up)
   const [barrier, setBarrier] = useState<BarrierRef | null>(null); // field check of a road / firebreak / stream / farm
   const [sheet, setSheet] = useState<'closed' | 'list'>('closed');
   const [panel, setPanel] = useState(false);
@@ -140,6 +141,9 @@ export function MapScreen() {
     const c = new MapController(el.current!);
     ctl.current = c;
     (window as any).__map = c.map; // test/debug hook
+    (window as any).__ctl = c;
+    c.enableManualRotate();
+    c.onRotate = (d) => setBearing(d);
     return () => { c.destroy(); ctl.current = null; };
   }, []);
   useEffect(() => { ctl.current?.setBasemap(s.basemap); }, [s.basemap]);
@@ -329,7 +333,9 @@ export function MapScreen() {
           <RailButton label={full ? 'Exit full map' : 'Full map'} testid="rail-fullmap" active={full} onClick={() => { const v = !full; setState({ mapFull: v }); void metaSet('mapFull', v); closeAll(); setPanel(false); setTimeout(() => ctl.current?.map.invalidateSize({ pan: false }), 320); }}>{full ? <Minimize2 size={19} /> : <Maximize2 size={19} />}</RailButton>
           <RailButton label="Map layers" testid="rail-layers" active={panel} onClick={() => { setPanel((p) => !p); closeAll(); }}><Layers size={20} /></RailButton>
           <RailButton label="My location" testid="rail-locate" tone="text-cobalt" onClick={() => { const f = gps.state.fix; if (f) ctl.current?.map.setView([f.lat, f.lon], Math.max(ctl.current.map.getZoom(), 16)); else toast('Waiting for GPS', 'warn'); }}><LocateFixed size={20} /></RailButton>
-          <RailButton label="Reset north / site view" testid="rail-north" onClick={() => { const c = CONFIG.center; ctl.current?.map.setView([c.lat, c.lon], 14); }}><NorthDial /></RailButton>
+          <RailButton label={bearing != null ? 'Turn north up' : 'Site view'} testid="rail-north" onClick={() => { if (bearing != null) ctl.current?.resetNorth(); else { const c = CONFIG.center; ctl.current?.map.flyTo([c.lat, c.lon], 14, { duration: 0.8 }); } }}>
+            <span style={{ transform: `rotate(${-(bearing ?? 0)}deg)`, transition: 'transform .3s ease-out', display: 'inline-flex' }}><NorthDial /></span>
+          </RailButton>
           <RailButton label="Measure distance" testid="rail-measure" active={measure !== null} onClick={() => setMeasure((m) => (m === null ? [] : null))}><Ruler size={19} /></RailButton>
         </div>
 

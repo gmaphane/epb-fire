@@ -75,7 +75,7 @@ button:disabled { opacity: .5; }
 .map-rot .leaflet-marker-icon > :not(.me-wrap):not(.map-dir) { rotate: var(--map-bearing, 0deg); }
 .map-rot .leaflet-marker-icon > .anc { transform-origin: 0 0; }
 .map-rot .leaflet-control-container { display: none; }
-.map-rot .leaflet-overlay-pane, .map-rot .leaflet-overlay-pane * { pointer-events: none !important; } /* taps would hit the wrong shape */
+.map-rot-live { transition: none !important; } /* follow the fingers exactly while twisting */
 @media (prefers-reduced-motion: reduce) { .map-rot { transition: none; } }
 .callout { display: flex; flex-direction: column; align-items: center; transform: translate(-50%, -100%); white-space: nowrap; cursor: pointer; }
 .callout-body { display: flex; align-items: center; gap: 6px; background: rgb(var(--c-card)); color: rgb(var(--c-ink)); padding: 6px 10px; border-radius: 9999px; box-shadow: 0 6px 18px rgba(43,45,66,.14); font: 600 12px/16px inherit; }
