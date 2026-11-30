@@ -117,4 +117,79 @@ export function spreadEllipse(fire: { lat: number; lon: number }, wind: Wind, mi
   return pts;
 }
 
+/**
+ * Where the fire could be over time, if nobody stops it, with the wind changing hour by hour.
+ * Same spread rule as above, applied in small time steps with Huygens' principle (as fire-growth models such as
+ * FARSITE do): every point on the fire edge spreads like a small fire of its own, shaped by the wind at that
+ * moment, and the new edge is the outline of all of them. So a wind shift turns the head towards the new downwind
+ * direction. It ignores crews, terrain, fuel differences and firebreaks: a "worst plausible" guide for where to
+ * look and who is in the way, not a prediction.
+ *
+ * windAt(ms) gives the wind at a moment (null = unknown: spreads at calm-air speed). Returns one shape per
+ * stepMin from `from` to `to`, each with the time it stands for.
+ */
+export interface SpreadFrame { t: number; poly: [number, number][]; headM: number }
+export function simulateSpread(fire: { lat: number; lon: number }, from: number, to: number, windAt: (ms: number) => Wind | null,
+  opts: { stepMin?: number; points?: number } = {}): SpreadFrame[] {
+  const stepMin = opts.stepMin ?? 10, n = opts.points ?? 72;
+  // fire edge in local metres (x east, y north), counter-clockwise, starting as a 1 m circle
+  let xs = Array.from({ length: n }, (_, i) => Math.cos((2 * Math.PI * i) / n));
+  let ys = Array.from({ length: n }, (_, i) => Math.sin((2 * Math.PI * i) / n));
+  const DIRS = 72;
+  const frames: SpreadFrame[] = [];
+  const shape = (t: number): SpreadFrame => {
+    const poly: [number, number][] = [];
+    let headM = 0;
+    for (let i = 0; i <= n; i++) {
+      const k = i % n;
+      headM = Math.max(headM, Math.hypot(xs[k], ys[k]));
+      poly.push([fire.lat + ys[k] / KY, fire.lon + xs[k] / kx(fire.lat)]);
+    }
+    return { t, poly, headM };
+  };
+  frames.push(shape(from));
+  for (let t = from; t < to; t += stepMin * 60_000) {
+    const dt = Math.min(stepMin, (to - t) / 60_000);
+    const p = spreadParams(windAt(t + (dt * 60_000) / 2) ?? { kmh: 0, from: 0 });
+    // the small fire's shape: how far it gets in each compass direction in dt (x east, y north)
+    const vx: number[] = [], vy: number[] = [];
+    for (let j = 0; j < DIRS; j++) { const b = (j / DIRS) * 360, d = rosAt(b, p) * dt; vx.push(d * Math.sin(b * RAD)); vy.push(d * Math.cos(b * RAD)); }
+    const nx: number[] = [], ny: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const a = (i + n - 1) % n, c = (i + 1) % n;
+      const tx = xs[c] - xs[a], ty = ys[c] - ys[a];
+      const L = Math.hypot(tx, ty) || 1;
+      const ox = ty / L, oy = -tx / L; // outward normal of a counter-clockwise edge
+      // the point of the small fire furthest out along this normal
+      let best = 0, bv = -Infinity;
+      for (let j = 0; j < DIRS; j++) { const v = vx[j] * ox + vy[j] * oy; if (v > bv) { bv = v; best = j; } }
+      nx.push(xs[i] + vx[best]); ny.push(ys[i] + vy[best]);
+    }
+    // re-space the points evenly along the new edge so the outline stays smooth
+    const seg: number[] = [0];
+    for (let i = 1; i <= n; i++) seg.push(seg[i - 1] + Math.hypot(nx[i % n] - nx[i - 1], ny[i % n] - ny[i - 1]));
+    const total = seg[n];
+    const rx: number[] = [], ry: number[] = [];
+    for (let k = 0, i = 0; k < n; k++) {
+      const s = (k / n) * total;
+      while (i < n - 1 && seg[i + 1] < s) i++;
+      const f = seg[i + 1] > seg[i] ? (s - seg[i]) / (seg[i + 1] - seg[i]) : 0;
+      rx.push(nx[i] + f * (nx[(i + 1) % n] - nx[i])); ry.push(ny[i] + f * (ny[(i + 1) % n] - ny[i]));
+    }
+    xs = rx; ys = ry;
+    frames.push(shape(t + dt * 60_000));
+  }
+  return frames;
+}
+
+/** Wind at a moment from an hourly forecast (nearest hour; direction and speed held between hours). */
+export function windFromHourly(hours: { t: number; kmh: number; from: number }[]): (ms: number) => Wind | null {
+  if (!hours.length) return () => null;
+  return (ms) => {
+    let best = hours[0];
+    for (const h of hours) if (Math.abs(h.t - ms) < Math.abs(best.t - ms)) best = h;
+    return Math.abs(best.t - ms) <= 3 * 3600e3 ? { kmh: best.kmh, from: best.from } : null;
+  };
+}
+
 export const THREAT_LABEL: Record<ThreatLevel, string> = { burning: 'Burning', very_high: 'Very high', high: 'High', moderate: 'Moderate', low: 'Low' };

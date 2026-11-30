@@ -268,7 +268,7 @@ function InfoOverlay() {
 }
 
 export function App() {
-  const { booted, me, toast, theme, updateReady, sync, overlay } = useStore((s) => ({ booted: s.booted, me: s.me, toast: s.toast, theme: s.theme, updateReady: s.updateReady, sync: s.sync, overlay: s.overlay }));
+  const { booted, me, toast, theme, updateReady, sync, overlay, mapFull } = useStore((s) => ({ booted: s.booted, me: s.me, toast: s.toast, theme: s.theme, updateReady: s.updateReady, sync: s.sync, overlay: s.overlay, mapFull: s.mapFull }));
   const route = useRoute();
   const [night, setNight] = useState(false);
 
@@ -336,7 +336,7 @@ export function App() {
         // On the map: the red button at the foot of the tool rail, clear of any sheet
         <button data-testid="report-fab" aria-label="Report fire" onClick={() => go('report')}
           class="press absolute right-[9px] z-[1100] w-[50px] h-[50px] rounded-full bg-fire text-on-fire shadow-l3 flex items-center justify-center ring-4 ring-fire/20"
-          style={{ top: 'calc(env(safe-area-inset-top, 0px) + 72px + 4 * 54px + 4px)' }}>
+          style={{ top: 'calc(env(safe-area-inset-top, 0px) + 72px + 5 * 54px + 4px)' }}>
           <Flame size={24} fill="currentColor" />
         </button>
       ) : (
@@ -346,8 +346,8 @@ export function App() {
           <Flame size={20} fill="currentColor" /> Report fire
         </button>
       ))}
-      {!full && (
-        <nav class="shrink-0 bg-card border-t border-line pb-safe z-[1200]" aria-label="Main">
+      {!full && !(onMap && mapFull) && (
+        <nav class="shrink-0 bg-card border-t border-line pb-safe z-[1200] sheet-enter" aria-label="Main">
           <div class="flex items-center justify-around h-[68px] px-2">
             {TABS.map((t) => {
               const Icon = t.icon;

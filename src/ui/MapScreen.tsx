@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { BellRing, ChevronDown, Copy, Download, ClipboardList, Flame, Layers, LocateFixed, MapPin, MoreHorizontal, Navigation, Radio, Ruler, Satellite, Search, ShieldCheck, Trash2, Users, X } from 'lucide-preact';
+import { BellRing, ChevronDown, Maximize2, Minimize2, Copy, Download, ClipboardList, Flame, Layers, LocateFixed, MapPin, MoreHorizontal, Navigation, Radio, Ruler, Satellite, Search, ShieldCheck, Trash2, Users, X } from 'lucide-preact';
 import L from 'leaflet';
 import { getState, setState, toast, useStore } from '../core/store';
 import { gps } from '../core/gps';
@@ -22,7 +22,8 @@ import type { FuelDryness, Incident } from '../core/types';
 import { riskParams, type Rating } from '../core/compartmentRisk';
 import type { AppState } from '../core/store';
 import { drynessStale, type DrynessClass } from '../../supabase/functions/_shared/dryness';
-import { compass8, useWeather, wxAge, type Weather } from '../core/weather';
+import { compass8, useWeather, useWindForecast, wxAge, type Weather } from '../core/weather';
+import { SimBar, SpreadSimControl, useSpreadSim, type SimView } from './SpreadSim';
 import { spreadEllipse, threats, type Threat } from '../core/spread';
 import { SpreadPanel, WindArrow } from './SpreadPanel';
 import { enablePush, pushState, type PushState } from '../core/push';
@@ -115,7 +116,7 @@ export function MapScreen() {
   const s = useStore((x) => ({
     incidents: x.incidents, assets: x.assets, compartments: x.compartments, roads: x.roads, detections: x.detections, hazards: x.hazards,
     perimeters: x.perimeters, mapLayers: x.mapLayers, layers: x.layers, crewPositions: x.crewPositions, crews: x.crews, me: x.me,
-    presence: x.presence, readiness: x.readiness, fireDanger: x.fireDanger, basemap: x.basemap, mapFocus: x.mapFocus, fuelDryness: x.fuelDryness, feedStatus: x.feedStatus, riskConfig: x.riskConfig,
+    mapFull: x.mapFull, presence: x.presence, readiness: x.readiness, fireDanger: x.fireDanger, basemap: x.basemap, mapFocus: x.mapFocus, fuelDryness: x.fuelDryness, feedStatus: x.feedStatus, riskConfig: x.riskConfig,
   }));
   const g = useGpsFix();
   const [sel, setSel] = useState<string | null>(null);
@@ -246,10 +247,23 @@ export function MapScreen() {
   const wx = useWeather(wxAt.lat, wxAt.lon);
   const wind = wx ? { kmh: wx.windKmh, from: wx.windFrom } : null;
   const threatList = useMemo(() => (target ? threats(target, s.compartments, wind) : []), [target?.id, target?.lat, target?.lon, s.compartments, wx?.fetched]);
+  // spread simulation for the fire that is open on screen (hourly wind forecast at the fire)
+  const fc = useWindForecast(inc?.lat, inc?.lon);
+  const sim = useSpreadSim(inc && target?.id === inc.id ? inc : undefined, wind, fc);
+  const simKey = sim ? `${inc?.id}|${sim.minutes}|${sim.label}|${sim.headText}` : '';
+  useEffect(() => { ctl.current?.setSpreadSim(sim?.map ?? null); }, [simKey]);
+  // "Show on map": the card shrinks to a slim bar and the map fits the 6-hour spread
+  const [simBar, setSimBar] = useState(false);
+  useEffect(() => { setSimBar(false); }, [inc?.id]);
+  useEffect(() => {
+    if (!simBar || !sim || !inc) return;
+    ctl.current?.fit([[inc.lat, inc.lon], ...sim.extent], 30, { top: full ? 70 : 130, bottom: 150, right: 60 });
+  }, [simBar]);
   useEffect(() => {
     if (!target) { ctl.current?.setSpread(null); return; }
-    ctl.current?.setSpread({ fire: target, ellipse: wind && wind.kmh >= 3 ? spreadEllipse(target, wind, 60) : null, windFrom: wind && wind.kmh >= 3 ? wind.from : null, threats: threatList });
-  }, [threatList, s.compartments, s.layers.compartments]);
+    // the one-hour shape is only drawn when the simulation isn't (fire not selected)
+    ctl.current?.setSpread({ fire: target, ellipse: !sim && wind && wind.kmh >= 3 ? spreadEllipse(target, wind, 60) : null, windFrom: wind && wind.kmh >= 3 ? wind.from : null, threats: threatList });
+  }, [threatList, s.compartments, s.layers.compartments, !!sim]);
 
   const crewsFor = (id: string) => live.filter((p) => p.incident_id === id);
   const standbyN = live.filter((p) => p.status === 'standby').length;
@@ -261,14 +275,15 @@ export function MapScreen() {
     void metaSet('layers', layers);
   };
   const top = (px: number) => ({ top: `calc(env(safe-area-inset-top, 0px) + ${px}px)` });
+  const full = s.mapFull;
 
   return (
     <div class="h-full flex flex-col">
       <div class="relative flex-1 min-h-0 overflow-hidden">
         <div ref={el} class="absolute inset-0" data-testid="map" />
 
-        {/* Top: one search field (CalmRoutes style) */}
-        <div class="absolute left-3 right-3 z-[1000] flex items-center gap-2" style={top(10)}>
+        {/* Top: one search field (CalmRoutes style); hidden in full-map mode */}
+        <div class={cx('absolute left-3 right-3 z-[1000] flex items-center gap-2 transition-all duration-300', full && 'opacity-0 -translate-y-16 pointer-events-none')} style={top(10)} aria-hidden={full}>
           <div class="flex-1 min-w-0 h-[52px] bg-card rounded-pill shadow-capsule flex items-center pl-1.5 pr-2 gap-2">
             <button aria-label="Status and info" data-testid="appbar-info" onClick={() => setState({ overlay: 'info' })} class="press w-10 h-10 rounded-full bg-brand flex items-center justify-center shrink-0"><Flame size={18} class="text-[#FF6375]" fill="#FF6375" /></button>
             <button aria-label="Search" data-testid="appbar-search" onClick={() => setState({ overlay: 'search' })} class="flex-1 min-w-0 flex flex-col items-start text-left leading-tight">
@@ -282,8 +297,13 @@ export function MapScreen() {
           </div>
         </div>
         {/* Conditions and the odd nudge, one quiet row */}
-        <div class="absolute left-3 right-[64px] z-[1000] flex flex-col items-start gap-2 pointer-events-none" style={top(72)}>
+        <div class="absolute left-3 right-[64px] z-[1000] flex flex-col items-start gap-2 pointer-events-none transition-[top] duration-300" style={top(full ? 10 : 72)}>
           <Conditions rows={s.fireDanger} wx={wx} />
+          {full && active.length > 0 && !inc && sheet !== 'list' && (
+            <button data-testid="full-active" class="pointer-events-auto press h-9 pl-2 pr-3 rounded-pill bg-fire text-on-fire shadow-capsule flex items-center gap-1.5 text-[13px] font-semibold pop-in" onClick={() => setSheet('list')}>
+              <Flame size={15} fill="currentColor" />{active.length} active fire{active.length > 1 ? 's' : ''}
+            </button>
+          )}
           <AlertsNudge />
           <InstallNudge />
           {s.readiness && s.readiness.level !== 'green' && (
@@ -306,6 +326,7 @@ export function MapScreen() {
 
         {/* Right tool rail; the red Report button sits at its foot (App.tsx) */}
         <div class="absolute right-3 z-[1000] flex flex-col gap-2.5" style={top(72)}>
+          <RailButton label={full ? 'Exit full map' : 'Full map'} testid="rail-fullmap" active={full} onClick={() => { const v = !full; setState({ mapFull: v }); void metaSet('mapFull', v); closeAll(); setPanel(false); setTimeout(() => ctl.current?.map.invalidateSize({ pan: false }), 320); }}>{full ? <Minimize2 size={19} /> : <Maximize2 size={19} />}</RailButton>
           <RailButton label="Map layers" testid="rail-layers" active={panel} onClick={() => { setPanel((p) => !p); closeAll(); }}><Layers size={20} /></RailButton>
           <RailButton label="My location" testid="rail-locate" tone="text-cobalt" onClick={() => { const f = gps.state.fix; if (f) ctl.current?.map.setView([f.lat, f.lon], Math.max(ctl.current.map.getZoom(), 16)); else toast('Waiting for GPS', 'warn'); }}><LocateFixed size={20} /></RailButton>
           <RailButton label="Reset north / site view" testid="rail-north" onClick={() => { const c = CONFIG.center; ctl.current?.map.setView([c.lat, c.lon], 14); }}><NorthDial /></RailButton>
@@ -351,8 +372,10 @@ export function MapScreen() {
         <div class="absolute inset-x-0 bottom-0 z-[1150]" data-testid="map-sheet">
           {barrier ? (
             <BarrierCheckSheet b={barrier} onClose={() => setBarrier(null)} />
+          ) : inc && simBar && sim ? (
+            <SimBar v={sim} title={`${inc.compartment ?? inc.block ?? 'Fire'} · ${inc.code ?? inc.label}`} onClose={() => setSimBar(false)} />
           ) : inc ? (
-            <IncidentCard inc={inc} r={routes.get(inc.id)} role={s.me?.role} onClose={() => setSel(null)} sharingFor={sharing && pr!.incident_id === inc.id ? pr!.status : null} wx={target?.id === inc.id ? wx : null} threats={target?.id === inc.id ? threatList : []} onMove={() => { setMoving(inc.id); setMoveTo(null); setSel(null); }} onDelete={() => setDeleting(inc.id)} />
+            <IncidentCard onShowSim={() => setSimBar(true)} inc={inc} r={routes.get(inc.id)} role={s.me?.role} onClose={() => setSel(null)} sharingFor={sharing && pr!.incident_id === inc.id ? pr!.status : null} wx={target?.id === inc.id ? wx : null} threats={target?.id === inc.id ? threatList : []} sim={sim} onMove={() => { setMoving(inc.id); setMoveTo(null); setSel(null); }} onDelete={() => setDeleting(inc.id)} />
           ) : haz ? (
             <Sheet testid="hazard-sheet" class="px-5 pb-5 space-y-4" onDown={() => setSelHaz(null)}>
               <div class="flex items-start justify-between gap-3">
@@ -408,8 +431,8 @@ export function MapScreen() {
               </div>
               <div class="px-5 pt-2"><Button kind="tonal" full onClick={() => go('incidents')}>See all fires</Button></div>
             </Sheet>
-          ) : (
-            <Sheet testid="peek" class="px-4 pb-3" swipeAll
+          ) : full ? null : (
+            <Sheet testid="peek" class="px-4 pb-3 mx-2 mb-2 !rounded-[26px] shadow-l3" swipeAll
               onUp={() => { if (active.length) { setSheet('list'); setPresenceMenu(false); } else setPresenceMenu(true); }}
               onDown={() => setPresenceMenu(false)}
               onHandle={() => { if (active.length) { setSheet('list'); setPresenceMenu(false); } else setPresenceMenu((v) => !v); }}>
@@ -453,7 +476,7 @@ export function MapScreen() {
   );
 }
 
-function IncidentCard({ inc, r, onClose, sharingFor, wx, threats: th, role, onMove, onDelete }: { inc: Incident; r?: Route; onClose: () => void; sharingFor: string | null; wx: Weather | null; threats: Threat[]; role?: string; onMove: () => void; onDelete: () => void }) {
+function IncidentCard({ inc, r, onClose, sharingFor, wx, threats: th, role, onMove, onDelete, sim, onShowSim }: { onShowSim?: () => void; inc: Incident; r?: Route; onClose: () => void; sharingFor: string | null; wx: Weather | null; threats: Threat[]; role?: string; onMove: () => void; onDelete: () => void; sim?: SimView | null }) {
   const open = isOpen(inc.status);
   const [menu, setMenu] = useState(false);
   const inside = !inc.compartment ? th.find((t) => t.level === 'burning') : null;
@@ -499,6 +522,7 @@ function IncidentCard({ inc, r, onClose, sharingFor, wx, threats: th, role, onMo
       </div>
       {open && sharingFor && <div class="text-[13px] text-cobalt mt-2 flex items-center justify-between">You're responding · location shared <button class="font-semibold text-muted" onClick={() => void stopResponding().then(() => toast('Stopped responding'))}>Stop</button></div>}
 
+      {sim && <div class="mt-4"><SpreadSimControl v={sim} onShowMap={onShowSim} /></div>}
       {open && <div class="mt-4"><SpreadPanel wx={wx} th={th} /></div>}
     </Sheet>
   );

@@ -295,7 +295,7 @@ export class MapController {
   constructor(el: HTMLElement, center = CONFIG.center, zoom = 14) {
     // tolerance: a finger can hit a 3 px road or firebreak line (for field checks) without pixel-perfect aim
     this.map = L.map(el, { zoomControl: false, attributionControl: true, preferCanvas: true, renderer: L.canvas({ tolerance: 6 }), zoomSnap: 0.5 }).setView([center.lat, center.lon], zoom);
-    for (const k of ['compartments', 'riskRating', 'dryness', 'overlayPoly', 'roads', 'overlayLine', 'spread', 'compLabels', 'routes', 'assets', 'crews', 'detections', 'hazards', 'perimeters', 'incidents', 'extra']) this.g[k] = L.layerGroup().addTo(this.map);
+    for (const k of ['compartments', 'riskRating', 'dryness', 'overlayPoly', 'roads', 'overlayLine', 'spread', 'spreadSim', 'compLabels', 'routes', 'assets', 'crews', 'detections', 'hazards', 'perimeters', 'incidents', 'extra']) this.g[k] = L.layerGroup().addTo(this.map);
     // label visibility and collisions depend on zoom
     this.map.on('zoomend', () => { if (this.last) { this.renderAssets(this.last.s, this.last.o); this.renderCompLabels(this.last.s); this.renderCrews(this.last.s); } });
     this.map.attributionControl.setPrefix('');
@@ -470,6 +470,25 @@ export class MapController {
       }
     }
     if (this.last) this.renderCompLabels(this.last.s);
+  }
+
+  /**
+   * Fire spread simulation for the focused fire (see core/spread simulateSpread): faint dashed outlines for each
+   * full hour, the shape at the chosen time filled, and a label at its head ("+2 h · 15:40"). Its own layer group,
+   * so playing the animation redraws only this.
+   */
+  setSpreadSim(sim: { rings: { poly: [number, number][]; label: string }[]; now: { poly: [number, number][]; label: string; head: [number, number] } | null } | null) {
+    const g = this.g.spreadSim;
+    g.clearLayers();
+    if (!sim) return;
+    for (const ring of sim.rings) {
+      L.polygon(ring.poly, { renderer: this.canvas, color: '#F97316', weight: 1.4, opacity: 0.75, dashArray: '3 5', fill: false, interactive: false }).addTo(g);
+    }
+    if (sim.now) {
+      L.polygon(sim.now.poly, { renderer: this.canvas, color: '#DC2626', weight: 2.4, opacity: 0.95, fillColor: '#EF4444', fillOpacity: 0.2, interactive: false }).addTo(g);
+      L.marker(sim.now.head, { interactive: false, zIndexOffset: 1200, icon: L.divIcon({ className: '', iconSize: [0, 0],
+        html: `<div class="anc" style="position:absolute;left:0;top:0;transform:translate(-50%,calc(-100% - 6px));background:#DC2626;color:#fff;font:700 11.5px/1 -apple-system,system-ui,sans-serif;padding:5px 8px;border-radius:9999px;white-space:nowrap;box-shadow:0 2px 6px rgba(43,45,66,.35)">${esc(sim.now.label)}</div>` }) }).addTo(g);
+    }
   }
 
   /** Live crew positions (not mine): standby, en route, on scene. Old fixes fade. */
@@ -703,9 +722,9 @@ export class MapController {
   extra(): L.LayerGroup {
     return this.g.extra;
   }
-  fit(pts: [number, number][], pad = 60, extra?: { top?: number; bottom?: number }) {
+  fit(pts: [number, number][], pad = 60, extra?: { top?: number; bottom?: number; right?: number }) {
     if (!pts.length) return;
-    this.map.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [pad, pad + (extra?.top ?? 0)], paddingBottomRight: [pad, pad + (extra?.bottom ?? 0)], maxZoom: 17 });
+    this.map.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [pad, pad + (extra?.top ?? 0)], paddingBottomRight: [pad + (extra?.right ?? 0), pad + (extra?.bottom ?? 0)], maxZoom: 17 });
   }
   destroy() {
     this.map.remove();

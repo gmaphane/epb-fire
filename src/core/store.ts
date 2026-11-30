@@ -36,6 +36,8 @@ export interface AppState {
   updateReady: (() => void) | null;
   overlay: 'search' | 'info' | null;
   mapFocus: { lat: number; lon: number; zoom: number; t: number } | null;
+  /** Map in full-screen mode: no search bar, bottom panel or tab bar; only the rail and the conditions chip. */
+  mapFull: boolean;
   presence: Presence | null;
 }
 
@@ -56,6 +58,7 @@ const initial: AppState = {
   updateReady: null,
   overlay: null,
   mapFocus: null,
+  mapFull: false,
   presence: null,
 };
 
@@ -126,7 +129,8 @@ export async function hydrate() {
   const theme = ((await metaGet<AppState['theme']>('theme')) ?? 'auto') as AppState['theme'];
   const basemap = ((await metaGet<AppState['basemap']>('basemap')) ?? 'satellite') as AppState['basemap'];
   const layers = { ...initial.layers, ...((await metaGet<Record<string, boolean>>('layers')) ?? {}), hazards: true };
-  setState({ me, theme, basemap, layers, booted: true });
+  const mapFull = (await metaGet<boolean>('mapFull')) ?? false;
+  setState({ me, theme, basemap, layers, mapFull, booted: true });
 }
 
 let toastId = 0;

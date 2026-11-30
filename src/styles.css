@@ -116,3 +116,6 @@ button:disabled { opacity: .5; }
 [data-theme='night'] .switch[aria-checked='true'] { background: rgb(var(--c-ok)); }
 .switch[aria-checked='true']::after { transform: translateX(18px); }
 .route-glow { filter: drop-shadow(0 0 4px rgba(37,99,235,.6)); }
+
+/* spread simulation time slider */
+.spread-range { accent-color: #DC2626; height: 28px; cursor: pointer; }
