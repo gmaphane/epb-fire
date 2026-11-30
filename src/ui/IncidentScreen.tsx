@@ -212,7 +212,7 @@ function label(e: { kind: string; payload: Record<string, any> }): string {
   const p = e.payload;
   switch (e.kind) {
     case 'reported': return `Reported (${p.source ?? 'unknown'}, size ${p.size_class ?? 'unknown'})${p.location_source === 'manual' ? ` — relayed by ${p.relayed_via ?? 'radio'}${p.observer_name ? ` from ${p.observer_name}` : ''}` : ''}`;
-    case 'status': return p.to ? `Status → ${STATUS_LABEL[p.to as IncidentStatus] ?? p.to}${p.cause ? ` (cause: ${p.cause})` : ''}${p.dismiss_reason ? ` (${p.dismiss_reason})` : ''}` : 'Crew released';
+    case 'status': return p.to ? `Status → ${STATUS_LABEL[p.to as IncidentStatus] ?? p.to}${p.auto ? ` · closed automatically: ${p.reason ?? 'no activity'}. Reopen if it is still burning.` : ''}${!p.auto && p.cause ? ` (cause: ${p.cause})` : ''}${p.dismiss_reason ? ` (${p.dismiss_reason})` : ''}` : 'Crew released';
     case 'note': return String(p.text ?? '');
     case 'dispatch': return `Dispatched ${p.crew ?? 'crew'}${p.instruction ? ` — ${p.instruction}` : ''}`;
     case 'ack': return `${p.crew ?? 'Crew'} acknowledged`;
