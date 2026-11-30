@@ -1,6 +1,7 @@
 -- Close fires automatically when everything says they are over (30 Nov 2026).
 -- Runs every hour. A fire that is still open is set to Out only when ALL of these hold:
---   * reported more than min_age_h hours ago;
+--   * reported more than min_age_h hours ago (untriaged_min_age_h for reports nobody acted on: still Reported or
+--     Confirmed. The satellite misses small fires under canopy or cloud, so its silence counts for less there);
 --   * no satellite fire detection (NASA FIRMS, VIIRS/MODIS) within satellite_radius_m in the last satellite_clear_h
 --     hours, AND the satellite feed has been working (feed_status 'firms' succeeded in the last hour); without a
 --     working feed "no detection" proves nothing, so nothing is closed;
@@ -14,6 +15,7 @@ set search_path = public, extensions;
 update public.risk_config set params = params || jsonb_build_object('auto_close', '{
   "enabled": true,
   "min_age_h": 24,
+  "untriaged_min_age_h": 72,
   "quiet_h": 24,
   "satellite_clear_h": 24,
   "satellite_radius_m": 1000,
@@ -25,7 +27,7 @@ create or replace function public.auto_close_fires() returns jsonb
 language plpgsql security definer set search_path = public, extensions as $$
 declare
   cfg jsonb;
-  min_age int; quiet int; sat_h int; radius numeric;
+  min_age int; min_age_new int; quiet int; sat_h int; radius numeric;
   feed_ok boolean;
   r record;
   closed text[] := '{}';
@@ -33,6 +35,7 @@ begin
   select params->'auto_close' into cfg from public.risk_config where id = 'site';
   if cfg is null or not coalesce((cfg->>'enabled')::boolean, false) then return jsonb_build_object('skipped', 'disabled'); end if;
   min_age := coalesce((cfg->>'min_age_h')::int, 24);
+  min_age_new := greatest(min_age, coalesce((cfg->>'untriaged_min_age_h')::int, 72));
   quiet := coalesce((cfg->>'quiet_h')::int, 24);
   sat_h := coalesce((cfg->>'satellite_clear_h')::int, 24);
   radius := coalesce((cfg->>'satellite_radius_m')::numeric, 1000);
@@ -44,7 +47,7 @@ begin
     from public.incidents i
     where i.deleted_at is null
       and i.status in ('reported', 'confirmed', 'responding', 'on_scene', 'contained', 'controlled')
-      and i.reported_at < now() - make_interval(hours => min_age)
+      and i.reported_at < now() - make_interval(hours => case when i.status in ('reported', 'confirmed') then min_age_new else min_age end)
       and not exists (select 1 from public.incident_events e where e.incident_id = i.id and e.client_ts > now() - make_interval(hours => quiet))
       and not exists (select 1 from public.assignments a where a.incident_id = i.id and a.state in ('dispatched', 'acknowledged', 'en_route', 'on_scene'))
       and not exists (select 1 from public.crew_positions p where p.incident_id = i.id and p.status in ('en_route', 'on_scene') and p.fix_at > now() - make_interval(hours => quiet))
@@ -57,7 +60,9 @@ begin
     insert into public.incident_events (id, incident_id, kind, payload, "by", by_name, client_ts)
     values (gen_random_uuid(), r.id, 'status',
       jsonb_build_object('from', r.status, 'to', 'out', 'auto', true,
-        'reason', format('no satellite fire detection within %s m for %s h and no crew activity for %s h', radius, sat_h, quiet)),
+        'reason', case when r.status in ('reported', 'confirmed')
+          then format('nobody followed up this report for %s h and no satellite fire detection within %s m for %s h', min_age_new, radius, sat_h)
+          else format('no satellite fire detection within %s m for %s h and no crew activity for %s h', radius, sat_h, quiet) end),
       '00000000-0000-0000-0000-000000000000', 'EmberWatch (automatic)', now());
     closed := closed || coalesce(r.code, r.id::text);
   end loop;

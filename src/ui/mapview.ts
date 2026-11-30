@@ -19,6 +19,8 @@ export const RISK: Record<string, { c: string; label: string; w: number; f: numb
   extreme: { c: '#D90429', label: 'Extreme', w: 3.2, f: 0.24 },
 };
 const CASING = '#2B2D42';
+/** The phone asks for reduced motion: move the map without animating. */
+const calm = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const SVG = (inner: string, size = 16, fill = 'none', stroke = '#fff') =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="${fill}" stroke="${stroke}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`;
@@ -330,7 +332,14 @@ export class MapController {
    * the centre (Leaflet's touch maths assumes an unrotated map). null = back to north-up.
    */
   private rot: { side: number; cy: number; deg: number } | null = null;
+  private focusY = 0.6;
+  /** The map area changed size (full-map mode, rotation of the phone): re-fit the turned square too. */
+  resized() {
+    if (this.rot) this.setRotation(this.bearing, this.focusY);
+    else this.map.invalidateSize({ pan: false });
+  }
   setRotation(bearing: number | null, focusY = 0.6) {
+    this.focusY = focusY;
     const el = this.map.getContainer();
     const m = this.map;
     if (bearing == null || !Number.isFinite(bearing)) {
@@ -391,9 +400,9 @@ export class MapController {
     };
   }
 
-  /** Pop-ups and tooltips stay upright on a turned map: their pane turns back around the open one's anchor. */
+  /** Pop-ups stay upright on a turned map: their pane turns back around the open one's anchor. */
   private syncOverlayRotation() {
-    for (const [pane, layer] of [['popupPane', (this.map as any)._popup], ['tooltipPane', null]] as const) {
+    for (const [pane, layer] of [['popupPane', (this.map as any)._popup]] as const) {
       const el = this.map.getPane(pane) as HTMLElement | undefined;
       if (!el) continue;
       if (!this.rot || !layer?.getLatLng) { el.style.removeProperty('rotate'); continue; }
@@ -409,6 +418,7 @@ export class MapController {
    * north up with normal behaviour. resetNorth() from the compass button does the same.
    */
   private manual = false;
+  private gone = new AbortController();
   enableManualRotate() {
     if (this.manual) return;
     this.manual = true;
@@ -446,8 +456,10 @@ export class MapController {
     // mouse drag on a turned map (desktop)
     let mouse: { x: number; y: number } | null = null;
     el.addEventListener('mousedown', (e) => { if (this.rot && e.button === 0) mouse = { x: e.clientX, y: e.clientY }; });
-    window.addEventListener('mousemove', (e) => { if (mouse && this.rot) { panBy(e.clientX - mouse.x, e.clientY - mouse.y); mouse = { x: e.clientX, y: e.clientY }; } });
-    window.addEventListener('mouseup', () => { mouse = null; });
+    // window listeners go when the map does (destroy), or every visit to the map tab would leave one behind
+    const signal = this.gone.signal;
+    window.addEventListener('mousemove', (e) => { if (mouse && this.rot) { panBy(e.clientX - mouse.x, e.clientY - mouse.y); mouse = { x: e.clientX, y: e.clientY }; } }, { signal });
+    window.addEventListener('mouseup', () => { mouse = null; }, { signal });
   }
   resetNorth() { this.setRotation(null); }
 
@@ -812,9 +824,21 @@ export class MapController {
   }
   fit(pts: [number, number][], pad = 60, extra?: { top?: number; bottom?: number; right?: number }) {
     if (!pts.length) return;
-    this.map.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [pad, pad + (extra?.top ?? 0)], paddingBottomRight: [pad + (extra?.right ?? 0), pad + (extra?.bottom ?? 0)], maxZoom: 17 });
+    const opts = { paddingTopLeft: [pad, pad + (extra?.top ?? 0)] as L.PointTuple, paddingBottomRight: [pad + (extra?.right ?? 0), pad + (extra?.bottom ?? 0)] as L.PointTuple, maxZoom: 17 };
+    if (calm()) this.map.fitBounds(L.latLngBounds(pts), opts);
+    else this.map.flyToBounds(L.latLngBounds(pts), { ...opts, duration: 0.7 });
+  }
+  /**
+   * Move the view smoothly (a short flight) so it's clear where the map went; jumps straight there when the
+   * phone asks for reduced motion or the target is far off screen (a long flight is slow and disorienting).
+   */
+  glide(lat: number, lon: number, zoom = this.map.getZoom()) {
+    const far = !this.map.getBounds().pad(2).contains([lat, lon]);
+    if (calm() || far) this.map.setView([lat, lon], zoom, { animate: false });
+    else this.map.flyTo([lat, lon], zoom, { duration: 0.6 });
   }
   destroy() {
+    this.gone.abort();
     this.map.remove();
   }
 }

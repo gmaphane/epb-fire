@@ -29,12 +29,17 @@ export async function pushState(): Promise<PushState> {
 }
 
 /** Ask permission, subscribe this phone and register it with the server. Needs network. */
+const OFF_KEY = 'epb.alertsOff'; // the user turned alerts off on this phone: never turn them back on by ourselves
+const setOff = (v: boolean) => { try { v ? localStorage.setItem(OFF_KEY, '1') : localStorage.removeItem(OFF_KEY); } catch { /* private mode */ } };
+const isOff = () => { try { return localStorage.getItem(OFF_KEY) === '1'; } catch { return false; } };
+
 export async function enablePush(): Promise<PushState> {
   const sb = client();
   if (!pushSupported()) return 'unsupported';
   if (!sb) return 'demo';
   const perm = await Notification.requestPermission();
   if (perm !== 'granted') return perm === 'denied' ? 'blocked' : 'off';
+  setOff(false);
   return register();
 }
 
@@ -49,7 +54,7 @@ const REFRESH_MS = 6 * 3600_000;
 let lastRefresh = 0;
 export async function refreshPush(force = false): Promise<PushState | null> {
   try {
-    if (!pushSupported() || !client() || Notification.permission !== 'granted') return null;
+    if (!pushSupported() || !client() || Notification.permission !== 'granted' || isOff()) return null;
     if (!force && Date.now() - lastRefresh < REFRESH_MS) return null;
     const { data } = await client()!.auth.getSession();
     if (!data.session) return null;
@@ -87,6 +92,7 @@ async function register(): Promise<PushState> {
 }
 
 export async function disablePush(): Promise<PushState> {
+  setOff(true);
   const sb = client();
   const reg = await navigator.serviceWorker.getRegistration();
   const sub = await reg?.pushManager.getSubscription();

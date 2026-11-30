@@ -26,7 +26,7 @@ export interface Remote {
   listIds(table: TableName): Promise<string[]>;
   subscribe(onRow: (table: TableName, row: Record<string, any>) => void): () => void;
   /** Re-open the live-update channel if it dropped (phone slept, signal lost). Optional. */
-  reconnect?(): void;
+  reconnect?(hard?: boolean): void;
 }
 
 /**
@@ -35,8 +35,11 @@ export interface Remote {
  * sync engine waiting for ever, so nothing synced until the app was reopened.
  */
 export const REQUEST_TIMEOUT_MS = 20_000;
+/** Photo uploads are big: on a weak signal they need minutes, not seconds. */
+export const UPLOAD_TIMEOUT_MS = 180_000;
 export function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
-  const timeout = AbortSignal.timeout?.(REQUEST_TIMEOUT_MS);
+  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  const timeout = AbortSignal.timeout?.(url.includes('/storage/v1/object') ? UPLOAD_TIMEOUT_MS : REQUEST_TIMEOUT_MS);
   if (!timeout) return fetch(input, init);
   const any = (AbortSignal as unknown as { any?: (s: AbortSignal[]) => AbortSignal }).any;
   const signal = init.signal ? (any ? any([init.signal, timeout]) : init.signal) : timeout;
@@ -197,9 +200,10 @@ export class SupabaseRemote implements Remote {
       this.live = null;
     };
   }
-  reconnect() {
+  /** `hard`: re-open even if the channel looks fine (after the phone slept, the socket may be dead without knowing it). */
+  reconnect(hard = false) {
     const L = this.live;
-    if (!L || L.stopped || L.ok) return;
+    if (!L || L.stopped || (L.ok && !hard)) return;
     if (L.timer) { clearTimeout(L.timer); L.timer = null; }
     L.tries = 0;
     this.open();

@@ -168,7 +168,7 @@ export function MapScreen() {
   }, [g.fix]);
   useEffect(() => {
     const f = s.mapFocus;
-    if (f && Date.now() - f.t < 5000) { followed.current = true; ctl.current?.map.setView([f.lat, f.lon], f.zoom); }
+    if (f && Date.now() - f.t < 5000) { followed.current = true; ctl.current?.glide(f.lat, f.lon, f.zoom); }
   }, [s.mapFocus]);
   // opened from a satellite fire alert (#/map?det=<id>): show that detection and its card
   const detParam = useRoute().q.get('det');
@@ -177,7 +177,7 @@ export function MapScreen() {
     if (!d || !ctl.current) return;
     followed.current = true;
     if (!getState().layers.detections) setState({ layers: { ...getState().layers, detections: true } });
-    ctl.current.map.setView([d.lat, d.lon], Math.max(ctl.current.map.getZoom(), 14));
+    ctl.current.glide(d.lat, d.lon, Math.max(ctl.current.map.getZoom(), 14));
     handlers.onDetection(d.id);
     history.replaceState(null, '', '#/map'); // once only, so going back to the map doesn't reopen it
   }, [detParam, s.detections.length]);
@@ -330,9 +330,9 @@ export function MapScreen() {
 
         {/* Right tool rail; the red Report button sits at its foot (App.tsx) */}
         <div class="absolute right-3 z-[1000] flex flex-col gap-2.5" style={top(72)}>
-          <RailButton label={full ? 'Exit full map' : 'Full map'} testid="rail-fullmap" active={full} onClick={() => { const v = !full; setState({ mapFull: v }); void metaSet('mapFull', v); closeAll(); setPanel(false); setTimeout(() => ctl.current?.map.invalidateSize({ pan: false }), 320); }}>{full ? <Minimize2 size={19} /> : <Maximize2 size={19} />}</RailButton>
+          <RailButton label={full ? 'Exit full map' : 'Full map'} testid="rail-fullmap" active={full} onClick={() => { const v = !full; setState({ mapFull: v }); void metaSet('mapFull', v); closeAll(); setPanel(false); setTimeout(() => ctl.current?.resized(), 320); }}>{full ? <Minimize2 size={19} /> : <Maximize2 size={19} />}</RailButton>
           <RailButton label="Map layers" testid="rail-layers" active={panel} onClick={() => { setPanel((p) => !p); closeAll(); }}><Layers size={20} /></RailButton>
-          <RailButton label="My location" testid="rail-locate" tone="text-cobalt" onClick={() => { const f = gps.state.fix; if (f) ctl.current?.map.setView([f.lat, f.lon], Math.max(ctl.current.map.getZoom(), 16)); else toast('Waiting for GPS', 'warn'); }}><LocateFixed size={20} /></RailButton>
+          <RailButton label="My location" testid="rail-locate" tone="text-cobalt" onClick={() => { const f = gps.state.fix; if (f) ctl.current?.glide(f.lat, f.lon, Math.max(ctl.current.map.getZoom(), 16)); else toast('Waiting for GPS', 'warn'); }}><LocateFixed size={20} /></RailButton>
           <RailButton label={bearing != null ? 'Turn north up' : 'Site view'} testid="rail-north" onClick={() => { if (bearing != null) ctl.current?.resetNorth(); else { const c = CONFIG.center; ctl.current?.map.flyTo([c.lat, c.lon], 14, { duration: 0.8 }); } }}>
             <span style={{ transform: `rotate(${-(bearing ?? 0)}deg)`, transition: 'transform .3s ease-out', display: 'inline-flex' }}><NorthDial /></span>
           </RailButton>
@@ -424,7 +424,7 @@ export function MapScreen() {
                   const r = routes.get(i.id);
                   const n = crewsFor(i.id).length;
                   return (
-                    <button key={i.id} class="press w-full flex items-center gap-3 px-3 py-3 rounded-2xl text-left active:bg-surface-low" onClick={() => { setSel(i.id); setSheet('closed'); ctl.current?.map.panTo([i.lat, i.lon]); }}>
+                    <button key={i.id} class="press w-full flex items-center gap-3 px-3 py-3 rounded-2xl text-left active:bg-surface-low" onClick={() => { setSel(i.id); setSheet('closed'); ctl.current?.glide(i.lat, i.lon, Math.max(ctl.current.map.getZoom(), 15)); }}>
                       <span class="w-10 h-10 rounded-full flex items-center justify-center shrink-0 bg-fire-bg text-fire"><Flame size={18} fill="currentColor" /></span>
                       <span class="flex-1 min-w-0">
                         <span class="block text-[16px] font-semibold truncate">{i.compartment ?? i.block ?? 'Unmapped area'}</span>

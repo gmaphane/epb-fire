@@ -108,8 +108,13 @@ export class SyncEngine {
   }
   private onOnline = () => { this.remote.reconnect?.(); void this.kick(true); };
   private onOffline = () => this.set({ reachable: false });
+  private hiddenAt = 0;
   private onVisible = () => {
-    if (document.visibilityState === 'visible') { this.remote.reconnect?.(); void this.kick(true); }
+    if (document.visibilityState === 'hidden') { this.hiddenAt = Date.now(); return; }
+    // away for more than 30 s: the live connection may have died silently while the phone slept
+    this.remote.reconnect?.(this.hiddenAt > 0 && Date.now() - this.hiddenAt > 30_000);
+    this.hiddenAt = 0;
+    void this.kick(true);
   };
 
   async refreshCounts() {
@@ -151,9 +156,17 @@ export class SyncEngine {
         // watchdog: a round that hangs is abandoned (its requests time out on their own) and counted as a failure
         let timer: ReturnType<typeof setTimeout> | null = null;
         const limit = new Promise<'timeout'>((res) => { timer = setTimeout(() => res('timeout'), CYCLE_LIMIT_MS); });
-        const r = await Promise.race([this.cycle().then(() => 'done' as const), limit]);
+        const run = this.cycle().then(() => 'done' as const);
+        run.catch(() => {}); // a round given up on must not raise an unhandled error later
+        const r = await Promise.race([run, limit]);
         if (timer) clearTimeout(timer);
-        if (r === 'timeout') { this.fail(new RemoteError('network', 'Sync took too long')); break; }
+        if (r === 'timeout') {
+          this.fail(new RemoteError('network', 'Sync took too long'));
+          // every request has its own time limit, so the round normally ends soon: let it finish before another
+          // starts (two at once would fight over the signal and the sync cursors); give up only if it truly hangs
+          await Promise.race([run.catch(() => {}), new Promise((res) => setTimeout(res, CYCLE_LIMIT_MS))]);
+          break;
+        }
       } while (this.again && this.failStreak === 0 && gen === this.generation);
     } finally {
       if (gen === this.generation) {
