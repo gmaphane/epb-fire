@@ -5,6 +5,7 @@ import { Check } from 'lucide-preact';
 import { Banner, Button, Screen, cx } from './kit';
 import { back, go } from './hooks';
 import { can } from '../core/flow';
+import { placeOf } from '../core/place';
 
 export function DispatchScreen({ id }: { id: string }) {
   const s = useStore((x) => x);
@@ -25,7 +26,7 @@ export function DispatchScreen({ id }: { id: string }) {
 
   const n = chosen.filter((c) => !already.has(c)).length;
   return (
-    <Screen title="Dispatch crews" sub={`${inc.compartment ?? inc.block ?? 'Unmapped'} · ${night ? 'night shift' : 'day shift'}`} back={back}>
+    <Screen title="Dispatch crews" sub={`${placeOf(inc, getState().compartments)} · ${night ? 'night shift' : 'day shift'}`} back={back}>
       <div class="bg-card rounded-card border border-line divide-y divide-line overflow-hidden">
         {s.crews.map((c) => {
           const on = chosen.includes(c.id), done = already.has(c.id);

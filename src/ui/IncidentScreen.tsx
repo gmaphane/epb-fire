@@ -13,6 +13,7 @@ import type { Assignment, IncidentStatus } from '../core/types';
 import { useWeather } from '../core/weather';
 import { threats } from '../core/spread';
 import { SpreadPanel } from './SpreadPanel';
+import { placeOf } from '../core/place';
 
 function Thumb({ id, uploaded }: { id: string; uploaded: boolean }) {
   const [url, setUrl] = useState<string | null>(null);
@@ -64,7 +65,7 @@ export function IncidentScreen({ id }: { id: string }) {
   const H = ({ children }: { children: any }) => <h2 class="font-display text-[18px] mb-3">{children}</h2>;
   const shown = showAll ? events : events.slice(0, 5);
   return (
-    <Screen title={inc.compartment ?? inc.block ?? 'Unmapped area'} sub={`${inc.code ?? inc.label} · ${ago(inc.reported_at, now)}`} back={back} right={<StatusChip s={inc.status} short />}>
+    <Screen title={placeOf(inc, getState().compartments)} sub={`${inc.code ?? inc.label} · ${ago(inc.reported_at, now)}`} back={back} right={<StatusChip s={inc.status} short />}>
       <section class="space-y-2">
         <CoordReadout lat={inc.lat} lon={inc.lon} testid="inc-coords" />
         <div class="px-1 text-[13px] text-muted flex items-center gap-2 flex-wrap">

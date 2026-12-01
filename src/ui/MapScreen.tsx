@@ -29,6 +29,7 @@ import { SpreadPanel, WindArrow } from './SpreadPanel';
 import { enablePush, pushState, type PushState } from '../core/push';
 import { promptInstall, useInstall } from '../core/install';
 import type { FireDanger } from '../core/types';
+import { placeOf } from '../core/place';
 
 /** The few layers people actually switch. Hazards are always shown; everything else stays in the data. */
 const LAYERS: { k: string; label: string; swatch: string }[] = [
@@ -427,7 +428,7 @@ export function MapScreen() {
                     <button key={i.id} class="press w-full flex items-center gap-3 px-3 py-3 rounded-2xl text-left active:bg-surface-low" onClick={() => { setSel(i.id); setSheet('closed'); ctl.current?.glide(i.lat, i.lon, Math.max(ctl.current.map.getZoom(), 15)); }}>
                       <span class="w-10 h-10 rounded-full flex items-center justify-center shrink-0 bg-fire-bg text-fire"><Flame size={18} fill="currentColor" /></span>
                       <span class="flex-1 min-w-0">
-                        <span class="block text-[16px] font-semibold truncate">{i.compartment ?? i.block ?? 'Unmapped area'}</span>
+                        <span class="block text-[16px] font-semibold truncate">{placeOf(i, getState().compartments)}</span>
                         <span class="block text-[13px] text-muted truncate">{i.status === 'reported' ? 'Unverified' : 'Active'} · {ago(i.reported_at)}{n ? ` · ${n} crew` : ''}</span>
                       </span>
                       {r && <span class="text-right shrink-0"><span class="block text-[16px] font-semibold num">{fmtEta(r.etaMin)}</span><span class="block text-[12px] text-muted num">{fmtDistance(r.distM)}</span></span>}
@@ -458,7 +459,7 @@ export function MapScreen() {
                     <span class="w-11 h-11 rounded-full bg-fire text-on-fire flex items-center justify-center shrink-0 pulse"><Flame size={20} fill="currentColor" /></span>
                     <span class="min-w-0">
                       <span class="block text-[16px] font-semibold truncate" data-testid="active-count">{active.length} active</span>
-                      {target && routes.get(target.id) && <span class="block text-[13px] text-muted num truncate">Nearest {fmtEta(routes.get(target.id)!.etaMin)} · {target.compartment ?? target.block ?? 'unmapped'}</span>}
+                      {target && routes.get(target.id) && <span class="block text-[13px] text-muted num truncate">Nearest {fmtEta(routes.get(target.id)!.etaMin)} · {placeOf(target, getState().compartments)}</span>}
                     </span>
                   </button>
                 ) : (
@@ -485,9 +486,7 @@ export function MapScreen() {
 function IncidentCard({ inc, r, onClose, sharingFor, wx, threats: th, role, onMove, onDelete, sim, onShowSim }: { onShowSim?: () => void; inc: Incident; r?: Route; onClose: () => void; sharingFor: string | null; wx: Weather | null; threats: Threat[]; role?: string; onMove: () => void; onDelete: () => void; sim?: SimView | null }) {
   const open = isOpen(inc.status);
   const [menu, setMenu] = useState(false);
-  const inside = !inc.compartment ? th.find((t) => t.level === 'burning') : null;
-  const near = !inc.compartment && !inside ? th.find((t) => t.level !== 'burning') : null;
-  const title = inc.compartment ?? inside?.code ?? (near && near.distM < 2000 ? `Near ${near.code}` : inc.block ?? 'Unmapped area');
+  const title = placeOf(inc, getState().compartments);
   const canMove = role === 'responder' || role === 'coordinator' || role === 'admin';
   const canDelete = role === 'coordinator' || role === 'admin';
   return (

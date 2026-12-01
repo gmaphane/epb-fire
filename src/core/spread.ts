@@ -60,7 +60,7 @@ export function rosAt(bearing: number, p: ReturnType<typeof spreadParams>) {
 }
 
 /** Nearest point on the polygon boundary to (lat, lon): distance (m) and bearing (deg). */
-function nearestEdge(lat: number, lon: number, g: Compartment['geojson']) {
+export function nearestEdge(lat: number, lon: number, g: Compartment['geojson']) {
   const sx = kx(lat);
   let best = Infinity, bx = 0, by = 0;
   const polys = g.type === 'Polygon' ? [g.coordinates] : g.coordinates;

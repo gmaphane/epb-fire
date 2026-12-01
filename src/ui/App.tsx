@@ -28,6 +28,7 @@ import { metaGet, metaSet } from '../core/db';
 import { markAnnounced, pickSatAlerts, pixelHalfM, satName, satNear, satTime, satWhere, type Announced } from '../core/satAlerts';
 import type { Detection } from '../core/types';
 import { barrierSentence } from '../../supabase/functions/_shared/barriers';
+import { placeOf } from '../core/place';
 
 // Four tabs: where things are, what is burning, who is out, and settings.
 // Navigate and Perimeter open from a fire (card, list or details), so they are not tabs.
@@ -100,7 +101,7 @@ function NewFireAlert() {
     const fires = incidents.filter((i) => !seen.current!.has(i.id) && !i.deleted_at && isOpen(i.status) && i.reported_by !== me?.id && recent(i.reported_at));
     ids.forEach((k) => seen.current!.add(k));
     if (!fires.length) return;
-    const a = { go: 'incident/' + fires[0].id, title: `New fire · ${fires[0].compartment ?? fires[0].block ?? 'unmapped area'}`, sub: `${fires[0].status === 'reported' ? 'Unverified' : 'Confirmed'} · ${fires[0].reported_by_name ?? 'reported'} · ${ago(fires[0].reported_at)}`, more: fires.length - 1 };
+    const a = { go: 'incident/' + fires[0].id, title: `New fire · ${placeOf(fires[0], getState().compartments)}`, sub: `${fires[0].status === 'reported' ? 'Unverified' : 'Confirmed'} · ${fires[0].reported_by_name ?? 'reported'} · ${ago(fires[0].reported_at)}`, more: fires.length - 1 };
     setAlert(a);
     chime();
     shadeNotify(a.title, a.sub, a.go);
@@ -197,7 +198,7 @@ function SearchOverlay() {
   const [q, setQ] = useState('');
   const n = q.trim().toLowerCase();
   const hits = !n ? [] : [
-    ...s.incidents.filter((i) => `${i.code ?? ''} ${i.label} ${i.compartment ?? ''} ${i.block ?? ''} ${i.notes}`.toLowerCase().includes(n)).map((i) => ({ k: i.id, icon: <Flame size={16} class="text-fire" />, title: `${i.code ?? i.label} · ${i.compartment ?? i.block ?? 'Unmapped area'}`, sub: <StatusChip s={i.status} short />, go: () => go('incident/' + i.id) })),
+    ...s.incidents.filter((i) => `${i.code ?? ''} ${i.label} ${i.compartment ?? ''} ${i.block ?? ''} ${i.notes}`.toLowerCase().includes(n)).map((i) => ({ k: i.id, icon: <Flame size={16} class="text-fire" />, title: `${i.code ?? i.label} · ${placeOf(i, getState().compartments)}`, sub: <StatusChip s={i.status} short />, go: () => go('incident/' + i.id) })),
     ...s.compartments.filter((c) => `${c.code} ${c.block}`.toLowerCase().includes(n)).map((c) => {
       const ring = (c.geojson.type === 'Polygon' ? c.geojson.coordinates[0] : c.geojson.coordinates[0][0]) as number[][];
       const lat = ring.reduce((a, p) => a + p[1], 0) / ring.length, lon = ring.reduce((a, p) => a + p[0], 0) / ring.length;

@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 import { BadgeCheck, ChevronRight, CloudOff, Flame, Footprints, Navigation, Satellite, UserPlus } from 'lucide-preact';
-import { useStore } from '../core/store';
+import { getState, useStore } from '../core/store';
 import { StatusChip, cx } from './kit';
 import { AppBar } from './kit';
 import { go, useGps, useNow } from './hooks';
@@ -9,6 +9,7 @@ import { bearingDeg, cardinal, fmtDistance, fmtHa, haversineM } from '../core/ge
 import { afterOut, can, isOpen } from '../core/flow';
 import type { Assignment, Incident } from '../core/types';
 import type { SyncState } from '../core/sync';
+import { placeOf } from '../core/place';
 
 const SOURCE: Record<Incident['source'], string> = { tower: 'Lookout tower', camera: 'Camera', satellite: 'Satellite', patrol: 'Patrol', community: 'Community', other: 'Other' };
 
@@ -99,7 +100,7 @@ function IncidentCard({ i, here, now, canDispatch, canPerimeter, assigns }: { i:
         </span>
         <div class="flex-1 min-w-0">
           <div class="flex items-center justify-between gap-2">
-            <h2 class="text-[17px] font-semibold truncate">{i.compartment ?? i.block ?? 'Unmapped area'}</h2>
+            <h2 class="text-[17px] font-semibold truncate">{placeOf(i, getState().compartments)}</h2>
             <span class="text-[13px] text-muted shrink-0 num">{ago(i.reported_at, now)}</span>
           </div>
           <div class="text-[13px] text-muted truncate">{i.code ?? i.label} · {sub}</div>

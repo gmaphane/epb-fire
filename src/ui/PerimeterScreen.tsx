@@ -12,6 +12,7 @@ import { go, useGps } from './hooks';
 import { MapController } from './mapview';
 import { metaSet } from '../core/db';
 import type { Vertex } from '../core/types';
+import { placeOf } from '../core/place';
 
 let chain: Promise<unknown> = Promise.resolve();
 const enqueue = (fn: () => Promise<unknown>) => (chain = chain.then(fn, fn));
@@ -101,7 +102,7 @@ export function PerimeterScreen({ incidentId }: { incidentId?: string }) {
             <button key={i.id} onClick={() => go('perimeter/' + i.id)} class="w-full bg-card rounded-xl shadow-md p-4 flex items-center justify-between gap-3 text-left">
               <div class="flex items-center gap-3 min-w-0">
                 <div class="w-9 h-9 rounded-full bg-sc flex items-center justify-center text-brand-deep shrink-0"><Waypoints size={20} /></div>
-                <div class="min-w-0"><div class="text-[16px] font-semibold truncate">{i.compartment ?? i.block ?? 'Unmapped area'} fire #{i.code ?? i.label}</div><StatusChip s={i.status} short /></div>
+                <div class="min-w-0"><div class="text-[16px] font-semibold truncate">{placeOf(i, getState().compartments)} fire #{i.code ?? i.label}</div><StatusChip s={i.status} short /></div>
               </div>
               <ChevronRight size={20} class="text-outline shrink-0" />
             </button>
@@ -119,7 +120,7 @@ export function PerimeterScreen({ incidentId }: { incidentId?: string }) {
 
   return (
     <div class="h-full flex flex-col bg-surface screen-in">
-      <AppBar title="Walk the edge" sub={`${inc.compartment ?? inc.block ?? 'Unmapped area'} · ${inc.code ?? inc.label}`} back={() => go('incident/' + inc.id)} />
+      <AppBar title="Walk the edge" sub={`${placeOf(inc, getState().compartments)} · ${inc.code ?? inc.label}`} back={() => go('incident/' + inc.id)} />
       <div class="relative flex-1 min-h-[220px]">
         <div ref={el} class="absolute inset-0" data-testid="perimeter-map" />
         {/* GNSS pill */}
