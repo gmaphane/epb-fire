@@ -40,7 +40,7 @@ export function IncidentScreen({ id }: { id: string }) {
   const [showAll, setShowAll] = useState(false);
   const [catOpen, setCatOpen] = useState(false);
   // wind at the fire and the compartments it could reach (same as the map card)
-  const wx = useWeather(inc?.lat, inc?.lon);
+  const wx = useWeather(inc?.lat, inc?.lon, !!inc && isOpen(inc.status) && !inc.deleted_at);
   const th = useMemo(() => (inc ? threats(inc, s.compartments, wx ? { kmh: wx.windKmh, from: wx.windFrom } : null) : []), [inc?.lat, inc?.lon, s.compartments, wx?.fetched]);
 
   if (!inc) return <Screen title="Incident" back={back}><Banner tone="warn">This incident is not on this phone yet.</Banner></Screen>;

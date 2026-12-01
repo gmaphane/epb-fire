@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Maximize2, Pause, Play, X } from 'lucide-preact';
 import { bearingDeg, cardinal, haversineM } from '../core/geo';
-import { simulateSpread, windFromHourly, type SpreadFrame, type Wind } from '../core/spread';
+import { blendWind, simulateSpread, windFromHourly, type SpreadFrame, type Wind } from '../core/spread';
 import type { WindForecast } from '../core/weather';
 import type { Incident } from '../core/types';
 import { cx } from './kit';
@@ -16,7 +16,7 @@ export interface SimView {
   setMinutes: (m: number) => void;
   label: string; // "In 2 h 30 · 15:40"
   headText: string; // "1.8 km SW of the report point"
-  windSource: 'forecast' | 'current' | 'none';
+  windSource: 'blend' | 'forecast' | 'current' | 'none';
   fromReport: boolean;
   reportedAt: number;
   /** the shape at +6 h (to fit the map so the whole animation stays in view) */
@@ -29,7 +29,7 @@ const fmtIn = (m: number) => (m === 0 ? 'Now' : m < 60 ? `In ${m} min` : `In ${M
 const dist = (m: number) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`);
 
 /** Where the selected fire could be over the next hours, from its report time and the hourly wind. */
-export function useSpreadSim(fire: Incident | undefined, wind: Wind | null, fc: WindForecast | null): SimView | null {
+export function useSpreadSim(fire: Incident | undefined, wind: (Wind & { at?: number }) | null, fc: WindForecast | null): SimView | null {
   const [minutes, setMinutes] = useState(60);
   // time moves on: recompute every 5 minutes
   const [tick, setTick] = useState(() => Math.floor(Date.now() / 300_000));
@@ -42,11 +42,13 @@ export function useSpreadSim(fire: Incident | undefined, wind: Wind | null, fc: 
     const reported = Date.parse(fire.observed_at ?? fire.reported_at);
     const fromReport = now - reported <= FROM_REPORT_MAX_MS && now >= reported;
     const t0 = fromReport ? reported : now;
-    const windSource: SimView['windSource'] = fc?.hours.length ? 'forecast' : wind ? 'current' : 'none';
-    const windAt = windSource === 'forecast' ? windFromHourly(fc!.hours) : () => wind;
+    const hasFc = !!fc?.hours.length;
+    const windSource: SimView['windSource'] = hasFc && wind?.at != null ? 'blend' : hasFc ? 'forecast' : wind ? 'current' : 'none';
+    // latest reading first, easing into the hourly forecast within the hour (see blendWind)
+    const windAt = hasFc ? blendWind(wind && wind.at != null ? { kmh: wind.kmh, from: wind.from, at: wind.at } : null, windFromHourly(fc!.hours)) : () => wind;
     const frames = simulateSpread(fire, t0, now + HORIZON_MIN * 60_000, (ms) => windAt(ms) ?? wind);
     return { now, reported, fromReport, windSource, frames };
-  }, [active, fire?.id, fire?.lat, fire?.lon, fire?.reported_at, fire?.observed_at, tick, fc?.fetched, wind?.kmh, wind?.from]);
+  }, [active, fire?.id, fire?.lat, fire?.lon, fire?.reported_at, fire?.observed_at, tick, fc?.fetched, wind?.kmh, wind?.from, wind?.at]);
   if (!sim || !fire) return null;
   const at = (t: number): SpreadFrame => sim.frames.reduce((b, f) => (Math.abs(f.t - t) < Math.abs(b.t - t) ? f : b), sim.frames[0]);
   const target = sim.now + minutes * 60_000;
@@ -124,7 +126,7 @@ export function SpreadSimControl({ v, onShowMap }: { v: SimView; onShowMap?: () 
         {onShowMap && <button data-testid="spread-show-map" onClick={onShowMap} class="press h-8 px-3 rounded-pill bg-fire text-on-fire text-[12.5px] font-semibold flex items-center gap-1.5 shrink-0"><Maximize2 size={14} />Show on map</button>}
       </div>
       <p class="mt-1 text-[12px] text-faint leading-snug">
-        If nobody stops it{v.windSource === 'forecast' ? ', with the hourly wind forecast' : v.windSource === 'current' ? ' and today’s wind holds (no forecast)' : ' (no wind data: calm-air speed)'}
+        If nobody stops it{v.windSource === 'blend' ? ', with the latest wind reading easing into the hourly forecast' : v.windSource === 'forecast' ? ', with the hourly wind forecast' : v.windSource === 'current' ? ' and today’s wind holds (no forecast)' : ' (no wind data: calm-air speed)'}
         {v.fromReport ? `, starting from the report at ${hhmm(v.reportedAt)}` : ', starting now from the report point'}. Ignores crews, terrain and firebreaks: a guide to where to look, not a prediction.
       </p>
     </section>

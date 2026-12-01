@@ -249,11 +249,13 @@ export function MapScreen() {
 
   // weather at the focused fire (else where I am, else the estate) and the spread threat it implies
   const wxAt = target ?? here ?? CONFIG.center;
-  const wx = useWeather(wxAt.lat, wxAt.lon);
-  const wind = wx ? { kmh: wx.windKmh, from: wx.windFrom } : null;
+  // while a fire is open, wind is checked every 10 min (it decides where the fire goes)
+  const fireOpen = active.length > 0;
+  const wx = useWeather(wxAt.lat, wxAt.lon, fireOpen);
+  const wind = wx ? { kmh: wx.windKmh, from: wx.windFrom, at: Date.parse(wx.at) } : null;
   const threatList = useMemo(() => (target ? threats(target, s.compartments, wind) : []), [target?.id, target?.lat, target?.lon, s.compartments, wx?.fetched]);
   // spread simulation for the fire that is open on screen (hourly wind forecast at the fire)
-  const fc = useWindForecast(inc?.lat, inc?.lon);
+  const fc = useWindForecast(inc?.lat, inc?.lon, fireOpen);
   const sim = useSpreadSim(inc && target?.id === inc.id ? inc : undefined, wind, fc);
   const simKey = sim ? `${inc?.id}|${sim.minutes}|${sim.label}|${sim.headText}` : '';
   useEffect(() => { ctl.current?.setSpreadSim(sim?.map ?? null); }, [simKey]);

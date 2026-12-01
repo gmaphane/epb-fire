@@ -192,4 +192,25 @@ export function windFromHourly(hours: { t: number; kmh: number; from: number }[]
   };
 }
 
+/** Over this long (either side of the reading), the latest current wind gives way to the hourly forecast. */
+export const BLEND_MS = 60 * 60_000;
+
+/**
+ * Wind for the simulation: the latest current reading at its time, easing into the hourly forecast over BLEND_MS.
+ * The forecast is model output updated every few hours; the current reading is refreshed every 10–15 min, so a
+ * shift the forecast hasn't caught yet still turns the simulated fire straight away. Direction is blended the short
+ * way round the compass (350° → 10° passes through north), speed linearly.
+ */
+export function blendWind(cur: (Wind & { at: number }) | null, forecast: (ms: number) => Wind | null, blendMs = BLEND_MS): (ms: number) => Wind | null {
+  if (!cur) return forecast;
+  return (ms) => {
+    const f = forecast(ms);
+    if (!f) return { kmh: cur.kmh, from: cur.from };
+    const w = Math.max(0, 1 - Math.abs(ms - cur.at) / blendMs); // weight of the current reading
+    if (w === 0) return f;
+    const d = ((f.from - cur.from + 540) % 360) - 180;
+    return { kmh: w * cur.kmh + (1 - w) * f.kmh, from: (((cur.from + d * (1 - w)) % 360) + 360) % 360 };
+  };
+}
+
 export const THREAT_LABEL: Record<ThreatLevel, string> = { burning: 'Burning', very_high: 'Very high', high: 'High', moderate: 'Moderate', low: 'Low' };

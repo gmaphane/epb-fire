@@ -20,6 +20,14 @@ export interface Weather {
 }
 
 const REFRESH_MS = 15 * 60_000;
+/** While a fire is open the wind decides where it goes: check it this often (current reading and forecast). */
+export const FIRE_REFRESH_MS = 10 * 60_000;
+/** Run `f` when the app comes back on screen (a phone left in a pocket misses its timers). */
+function onVisible(f: () => void) {
+  const h = () => { if (document.visibilityState === 'visible') f(); };
+  document.addEventListener('visibilitychange', h);
+  return () => document.removeEventListener('visibilitychange', h);
+}
 const GRID = 0.05; // ≈ 5.5 km: one reading covers a fire and its surroundings
 const keyOf = (lat: number, lon: number) => `wx:${(Math.round(lat / GRID) * GRID).toFixed(2)},${(Math.round(lon / GRID) * GRID).toFixed(2)}`;
 const mem = new Map<string, Weather>();
@@ -51,11 +59,11 @@ async function fetchWx(lat: number, lon: number): Promise<Weather | null> {
   }
 }
 
-export async function getWeather(lat: number, lon: number, force = false): Promise<Weather | null> {
+export async function getWeather(lat: number, lon: number, force = false, maxAge = REFRESH_MS): Promise<Weather | null> {
   const k = keyOf(lat, lon);
   let cur = mem.get(k) ?? (await metaGet<Weather>(k)) ?? null;
   if (cur) mem.set(k, cur);
-  if (!force && cur && Date.now() - cur.fetched < REFRESH_MS) return cur;
+  if (!force && cur && Date.now() - cur.fetched < maxAge) return cur;
   if (!inflight.has(k))
     inflight.set(k, fetchWx(lat, lon).then(async (w) => {
       inflight.delete(k);
@@ -66,19 +74,21 @@ export async function getWeather(lat: number, lon: number, force = false): Promi
   return w ?? cur;
 }
 
-/** Weather for a point, refreshed every 15 min while shown. Null until the first reading. */
-export function useWeather(lat: number | null | undefined, lon: number | null | undefined): Weather | null {
+/** Weather for a point, refreshed every 15 min while shown (10 min with `fire`: a fire is open). Null until the first reading. */
+export function useWeather(lat: number | null | undefined, lon: number | null | undefined, fire = false): Weather | null {
   const [w, setW] = useState<Weather | null>(null);
   useEffect(() => {
     if (lat == null || lon == null) { setW(null); return; }
     let live = true;
-    const load = () => void getWeather(lat, lon).then((x) => live && setW(x));
+    const every = fire ? FIRE_REFRESH_MS : REFRESH_MS;
+    const load = () => void getWeather(lat, lon, false, every).then((x) => live && setW(x));
     load();
-    const t = setInterval(load, REFRESH_MS);
+    const t = setInterval(load, every);
+    const off = onVisible(load);
     const sub = () => { const x = mem.get(keyOf(lat, lon)); if (x && live) setW(x); };
     subs.add(sub);
-    return () => { live = false; clearInterval(t); subs.delete(sub); };
-  }, [lat == null ? null : keyOf(lat, lon ?? 0)]);
+    return () => { live = false; clearInterval(t); off(); subs.delete(sub); };
+  }, [lat == null ? null : keyOf(lat, lon ?? 0), fire]);
   return w;
 }
 
@@ -111,25 +121,27 @@ async function fetchForecast(lat: number, lon: number): Promise<WindForecast | n
     return null;
   }
 }
-/** Hourly wind around a point, refreshed every 30 min while shown. Null until the first forecast. */
-export function useWindForecast(lat: number | null | undefined, lon: number | null | undefined): WindForecast | null {
+/** Hourly wind around a point, refreshed every 30 min while shown (10 min with `fire`). Null until the first forecast. */
+export function useWindForecast(lat: number | null | undefined, lon: number | null | undefined, fire = false): WindForecast | null {
   const [f, setF] = useState<WindForecast | null>(null);
   useEffect(() => {
     if (lat == null || lon == null) { setF(null); return; }
     const k = 'fc:' + keyOf(lat, lon);
     let live = true;
+    const every = fire ? FIRE_REFRESH_MS : FC_REFRESH_MS;
     const load = async () => {
       let cur = fcMem.get(k) ?? (await metaGet<WindForecast>(k)) ?? null;
       if (cur && live) setF(cur);
-      if (cur && Date.now() - cur.fetched < FC_REFRESH_MS) return;
+      if (cur && Date.now() - cur.fetched < every) return;
       const n = await fetchForecast(lat, lon);
       if (n) { fcMem.set(k, n); await metaSet(k, n); cur = n; }
       if (live && cur) setF(cur);
     };
     void load();
-    const t = setInterval(() => void load(), FC_REFRESH_MS);
-    return () => { live = false; clearInterval(t); };
-  }, [lat == null ? null : keyOf(lat, lon ?? 0)]);
+    const t = setInterval(() => void load(), every);
+    const off = onVisible(() => void load());
+    return () => { live = false; clearInterval(t); off(); };
+  }, [lat == null ? null : keyOf(lat, lon ?? 0), fire]);
   return f;
 }
 
