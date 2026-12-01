@@ -14,6 +14,7 @@ import { Banner, Button, Card, GpsChip, Screen, SyncChip, cx } from './kit';
 import { go, useGps, useNow } from './hooks';
 import type { Incident, Perimeter } from '../core/types';
 import { disablePush, enablePush, pushState, sendTestPush, type PushState } from '../core/push';
+import { isOffline } from '../core/sync';
 
 function download(name: string, mime: string, text: string) {
   const a = document.createElement('a');
@@ -74,14 +75,14 @@ export function SyncScreen() {
   return (
     <Screen title="Settings" right={<SyncChip s={sy} onClick={() => engine.kick(true)} />}>
       <Card testid="sync-status" pad="p-5">
-        <div class="flex items-center justify-between"><div class="font-display text-[24px]">{sy?.simulateOffline || sy?.reachable === false ? 'Offline' : sy?.needsAuth ? 'Sign in needed' : sy?.reachable ? 'Connected' : 'Checking…'}</div><GpsChip g={g} /></div>
+        <div class="flex items-center justify-between"><div class="font-display text-[24px]">{isOffline(sy) ? 'Offline' : sy?.needsAuth ? 'Sign in needed' : sy?.reachable ? 'Connected' : 'Connecting…'}</div><GpsChip g={g} /></div>
         <div class="grid grid-cols-3 gap-3 mt-4">
           <div><div class="text-[26px] font-semibold num leading-none" data-testid="count-pending">{pending.length}</div><div class="text-[12px] text-muted mt-1">waiting</div></div>
           <div><div class={cx('text-[26px] font-semibold num leading-none', errs.length > 0 && 'text-fire')} data-testid="count-errors">{errs.length}</div><div class="text-[12px] text-muted mt-1">errors</div></div>
           <div><div class="text-[16px] font-semibold leading-[26px]">{sy?.lastOkAt ? ago(new Date(sy.lastOkAt).toISOString(), now) : 'never'}</div><div class="text-[12px] text-muted mt-1">last sync</div></div>
         </div>
         {sy?.lastError && <div class="mt-3"><Banner tone={sy.needsAuth ? 'err' : 'info'}>{sy.lastError}{sy.nextRetryAt ? ` · retrying in ${Math.max(0, Math.round((sy.nextRetryAt - now) / 1000))} s` : ''}</Banner></div>}
-        {pending.length > 0 && sy?.reachable === false && <div class="mt-3"><Banner tone="ok">Saved on this phone · sends when signal returns</Banner></div>}
+        {pending.length > 0 && isOffline(sy) && <div class="mt-3"><Banner tone="ok">Saved on this phone · sends when signal returns</Banner></div>}
         <div class="mt-4 grid grid-cols-2 gap-2">
           <Button kind="primary" testid="sync-now" icon={<RefreshCw size={18} class={sy?.running ? 'animate-spin' : ''} />} onClick={() => void engine.kick(true)}>Sync now</Button>
           <Button disabled={!errs.length} testid="retry-errors" onClick={() => void engine.retryErrors()}>Retry errors</Button>

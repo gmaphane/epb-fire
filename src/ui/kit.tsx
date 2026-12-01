@@ -6,6 +6,7 @@ import type { IncidentStatus, SyncState as RowSync } from '../core/types';
 import { STATUS_LABEL } from '../core/flow';
 import { setState, toast } from '../core/store';
 import { toUtm30 } from '../core/geo';
+import { isOffline } from '../core/sync';
 
 export const cx = (...a: (string | false | null | undefined)[]) => a.filter(Boolean).join(' ');
 
@@ -136,11 +137,11 @@ export function RowSyncDot({ s }: { s?: RowSync }) {
 
 /** Compact sync pill (Stitch "Synced" pill in the map capsule). */
 export function SyncChip({ s, onClick }: { s: SyncState | null; onClick: () => void }) {
-  let text = 'Starting', c = 'bg-sc text-muted', dot = 'bg-outline', icon: JSX.Element | null = null;
+  let text = 'Connecting…', c = 'bg-sc text-muted', dot = 'bg-outline', icon: JSX.Element | null = null;
   if (s) {
     if (s.needsAuth) { text = 'Sign in'; c = 'bg-fire-bg text-on-fire-bg'; dot = 'bg-fire'; }
     else if (s.errors > 0) { text = `${s.errors} error${s.errors > 1 ? 's' : ''}`; c = 'bg-fire-bg text-on-fire-bg'; dot = 'bg-fire'; }
-    else if (s.simulateOffline || s.reachable === false) { text = s.pending ? `Offline · ${s.pending}` : 'Offline'; c = 'bg-sc text-slate'; icon = <WifiOff size={12} />; }
+    else if (isOffline(s)) { text = s.pending ? `Offline · ${s.pending}` : 'Offline'; c = 'bg-sc text-slate'; icon = <WifiOff size={12} />; }
     else if (s.pending > 0) { text = `${s.pending} to send`; c = 'bg-amber-bg text-amber'; icon = <RefreshCw size={12} class={s.running ? 'animate-spin' : ''} />; }
     else if (s.reachable) { text = 'Synced'; c = 'bg-moss text-on-moss'; dot = 'bg-ok'; }
   }

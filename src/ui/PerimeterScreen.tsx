@@ -13,6 +13,7 @@ import { MapController } from './mapview';
 import { metaSet } from '../core/db';
 import type { Vertex } from '../core/types';
 import { placeOf } from '../core/place';
+import { isOffline } from '../core/sync';
 
 let chain: Promise<unknown> = Promise.resolve();
 const enqueue = (fn: () => Promise<unknown>) => (chain = chain.then(fn, fn));
@@ -116,7 +117,7 @@ export function PerimeterScreen({ incidentId }: { incidentId?: string }) {
   const setWalk = (st: 'recording' | 'paused') => per && enqueue(() => updatePerimeter(per.id, (p) => ({ ...p, state: st, walk_seconds: p.walk_seconds + (rec ? (Date.now() - lastTick.current) / 1000 : 0) }))).then(() => { if (st === 'paused') void keepAwake(false); });
   const q = quality(g.fix, g.now);
   const stateChip = !per ? { t: 'Ready', c: 'bg-sc text-muted', d: 'bg-outline' } : per.state === 'closed' ? { t: 'Closed', c: 'bg-moss text-on-moss', d: 'bg-ok' } : rec ? { t: 'Tracking', c: 'bg-moss text-on-moss', d: 'bg-ok animate-pulse' } : { t: 'Paused', c: 'bg-amber-bg text-amber', d: 'bg-amber' };
-  const syncText = s.sync?.simulateOffline || s.sync?.reachable === false ? 'Offline' : s.sync?.pending ? `${s.sync.pending} to send` : 'Ready';
+  const syncText = isOffline(s.sync) ? 'Offline' : s.sync?.pending ? `${s.sync.pending} to send` : 'Ready';
 
   return (
     <div class="h-full flex flex-col bg-surface screen-in">

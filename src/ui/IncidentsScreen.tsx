@@ -10,11 +10,12 @@ import { afterOut, can, isOpen } from '../core/flow';
 import type { Assignment, Incident } from '../core/types';
 import type { SyncState } from '../core/sync';
 import { placeOf } from '../core/place';
+import { isOffline } from '../core/sync';
 
 const SOURCE: Record<Incident['source'], string> = { tower: 'Lookout tower', camera: 'Camera', satellite: 'Satellite', patrol: 'Patrol', community: 'Community', other: 'Other' };
 
 function SyncLine({ s }: { s: SyncState | null }) {
-  const offline = s?.simulateOffline || s?.reachable === false;
+  const offline = isOffline(s);
   if (!offline && !s?.pending) return null;
   return (
     <button onClick={() => go('sync')} data-testid="offline-banner" class="press mx-4 mb-1 inline-flex items-center gap-2 text-[13px] text-muted">

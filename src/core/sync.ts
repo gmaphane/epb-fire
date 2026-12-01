@@ -32,7 +32,24 @@ export interface SyncState {
   nextRetryAt: number | null;
   clockSkewMs: number | null;
   simulateOffline: boolean;
+  /** failed rounds in a row (0 after a success) */
+  failStreak: number;
 }
+
+/**
+ * What to tell the user. One failed request is not "Offline": right after the phone wakes, the first request often
+ * fails before mobile data is back. Say Offline only when the phone itself has no network, or after 3 failures in a
+ * row; until then the app is "Connecting…" (and retries within seconds).
+ */
+export function isOffline(s: SyncState | null | undefined): boolean {
+  if (!s) return false;
+  if (s.simulateOffline) return true;
+  if (s.reachable !== false) return false;
+  const noNet = typeof navigator !== 'undefined' && navigator.onLine === false;
+  return noNet || s.failStreak >= 3;
+}
+/** Pull this many tables at once (each is a round trip to the server; one at a time took 15-30 s on mobile data). */
+const PULL_PARALLEL = 4;
 
 const OVERLAP_MS = 5000;
 /** A sync round that takes longer than this is abandoned so the next one can start (it never blocks syncing again). */
@@ -53,7 +70,9 @@ export class SyncEngine {
     nextRetryAt: null,
     clockSkewMs: null,
     simulateOffline: (() => { try { return sessionStorage.getItem('epb.simOffline') === '1'; } catch { return false; } })(),
+    failStreak: 0,
   };
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private failStreak = 0;
   private generation = 0;
   private again = false;
@@ -98,6 +117,7 @@ export class SyncEngine {
   stop() {
     this.unsubOutbox?.(); this.unsubOutbox = null;
     this.timers.forEach(clearInterval);
+    if (this.retryTimer) { clearTimeout(this.retryTimer); this.retryTimer = null; }
     this.timers = [];
     this.unsub?.();
     if (typeof window !== 'undefined') {
@@ -134,7 +154,7 @@ export class SyncEngine {
   async kick(force: boolean) {
     if (force) {
       this.failStreak = 0;
-      this.set({ nextRetryAt: null });
+      this.set({ nextRetryAt: null, failStreak: 0 });
       if (this.state.errors > 0 && this.state.needsAuth === false) {
         /* parked items are retried only by an explicit user action */
       }
@@ -195,7 +215,11 @@ export class SyncEngine {
     }
     this.failStreak++;
     const delay = Math.min(1000 * 2 ** (this.failStreak - 1), CONFIG.sync.backoffMaxMs);
+    // retry exactly when due (1 s, 2 s, 4 s …), not at the next 10 s tick
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    if (this.timers.length) this.retryTimer = setTimeout(() => { this.retryTimer = null; void this.kick(false); }, delay + 50);
     this.set({
+      failStreak: this.failStreak,
       reachable: err.kind === 'network' ? false : true,
       lastError: err.kind === 'network' ? 'No connection — data is safe on this phone' : `Server problem (${err.status || err.message})`,
       nextRetryAt: Date.now() + delay,
@@ -204,7 +228,8 @@ export class SyncEngine {
 
   private ok() {
     this.failStreak = 0;
-    this.set({ reachable: true, lastError: null, needsAuth: false, nextRetryAt: null, lastOkAt: Date.now() });
+    if (this.retryTimer) { clearTimeout(this.retryTimer); this.retryTimer = null; }
+    this.set({ failStreak: 0, reachable: true, lastError: null, needsAuth: false, nextRetryAt: null, lastOkAt: Date.now() });
   }
 
   private async cycle() {
@@ -292,29 +317,12 @@ export class SyncEngine {
   // ---------- pull ----------
   private async pull() {
     try {
-      for (const t of TABLES) {
-        const key = `cursor:${t}`;
-        let cursor = (await metaGet<string>(key)) ?? null;
-        // reference data missing on this phone (first run, cleared, or a stale cursor) → fetch it all again
-        if (cursor && REFERENCE.includes(t as TableName) && (await countRows(t as TableName)) === 0) cursor = null;
-        for (let page = 0; page < 200; page++) {
-          const since = cursor ? new Date(new Date(cursor).getTime() - OVERLAP_MS).toISOString() : null;
-          let rows: Record<string, any>[];
-          try {
-            rows = await this.remote.pull(t as TableName, since, 500);
-          } catch (e) {
-            // a table the server doesn't have yet (app newer than the database) must not stop the others
-            if (e instanceof RemoteError && (e.status === 404 || /does not exist|schema cache/i.test(e.message))) break;
-            throw e;
-          }
-          await applyRemoteBatch(t as TableName, rows);
-          const max = rows.reduce<string | null>((m, r) => (r.updated_at && (!m || r.updated_at > m) ? r.updated_at : m), cursor);
-          const advanced = max !== cursor;
-          cursor = max;
-          if (cursor) await metaSet(key, cursor);
-          if (rows.length < 500 || !advanced) break;
-        }
-      }
+      // several tables at once: each table keeps its own cursor, so the order between tables doesn't matter
+      const queue = [...TABLES];
+      const worker = async () => { for (let t = queue.shift(); t; t = queue.shift()) await this.pullTable(t); };
+      await Promise.all(Array.from({ length: PULL_PARALLEL }, worker));
+      this.lastPull = Date.now();
+      this.ok(); // "Synced" now; checking for server-side deletions below can take a little longer
       // Mirror server-side deletions of reference data (cheap: ids only), every few minutes.
       if (Date.now() - this.lastPrune > PRUNE_EVERY_MS) {
         for (const t of REFERENCE) {
@@ -323,10 +331,32 @@ export class SyncEngine {
         }
         this.lastPrune = Date.now();
       }
-      this.lastPull = Date.now();
-      this.ok();
     } catch (e) {
       this.fail(e);
+    }
+  }
+
+  private async pullTable(t: (typeof TABLES)[number]) {
+    const key = `cursor:${t}`;
+    let cursor = (await metaGet<string>(key)) ?? null;
+    // reference data missing on this phone (first run, cleared, or a stale cursor) → fetch it all again
+    if (cursor && REFERENCE.includes(t as TableName) && (await countRows(t as TableName)) === 0) cursor = null;
+    for (let page = 0; page < 200; page++) {
+      const since = cursor ? new Date(new Date(cursor).getTime() - OVERLAP_MS).toISOString() : null;
+      let rows: Record<string, any>[];
+      try {
+        rows = await this.remote.pull(t as TableName, since, 500);
+      } catch (e) {
+        // a table the server doesn't have yet (app newer than the database) must not stop the others
+        if (e instanceof RemoteError && (e.status === 404 || /does not exist|schema cache/i.test(e.message))) return;
+        throw e;
+      }
+      await applyRemoteBatch(t as TableName, rows);
+      const max = rows.reduce<string | null>((m, r) => (r.updated_at && (!m || r.updated_at > m) ? r.updated_at : m), cursor);
+      const advanced = max !== cursor;
+      cursor = max;
+      if (cursor) await metaSet(key, cursor);
+      if (rows.length < 500 || !advanced) return;
     }
   }
 }
