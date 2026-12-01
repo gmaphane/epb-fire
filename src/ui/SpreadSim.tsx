@@ -66,19 +66,30 @@ export function useSpreadSim(fire: Incident | undefined, wind: Wind | null, fc: 
   };
 }
 
+/**
+ * Playback pace: slow enough to watch the front move and read the time. 10 minutes of fire per STEP_MS, and a
+ * pause on every full hour (the "+1 h" ring appears there) so people can see how far it got. 6 h ≈ 25 s.
+ */
+export const STEP_MS = 450;
+export const HOUR_HOLD_MS = 1500;
+
 function usePlayback(v: SimView) {
   const [playing, setPlaying] = useState(false);
   const mins = useRef(v.minutes);
   mins.current = v.minutes;
   useEffect(() => {
     if (!playing) return;
-    if (mins.current >= HORIZON_MIN) v.setMinutes(0);
-    const t = setInterval(() => {
+    if (mins.current >= HORIZON_MIN) { mins.current = 0; v.setMinutes(0); }
+    let t: ReturnType<typeof setTimeout>;
+    const step = () => {
       const next = Math.min(HORIZON_MIN, mins.current + 10);
+      mins.current = next;
       v.setMinutes(next);
-      if (next >= HORIZON_MIN) setPlaying(false);
-    }, 140);
-    return () => clearInterval(t);
+      if (next >= HORIZON_MIN) { setPlaying(false); return; }
+      t = setTimeout(step, next % 60 === 0 ? HOUR_HOLD_MS : STEP_MS);
+    };
+    t = setTimeout(step, STEP_MS);
+    return () => clearTimeout(t);
   }, [playing]);
   return [playing, setPlaying] as const;
 }
