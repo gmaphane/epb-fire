@@ -12,6 +12,9 @@ export function ffwi(tC: number, rh: number, windKmh: number) {
   return Math.max(0, Math.min(100, (eta * Math.sqrt(1 + U * U)) / 0.3002));
 }
 
+/** A day counts as rain from 1 mm (the meteorological "wet day"); lighter drizzle still feeds the FWI moisture codes. */
+export const RAIN_DAY_MM = 1;
+
 export type Hourly = { time: string[]; temperature_2m: number[]; relative_humidity_2m: number[]; wind_speed_10m: number[]; wind_direction_10m: number[]; precipitation: number[] };
 
 /** Everything for one block from its hourly weather. */
@@ -44,7 +47,7 @@ export function rate(H: Hourly, today: string) {
   });
   const past = days.filter((d) => d < today);
   let since = 0;
-  for (let k = past.length - 1; k >= 0 && (total.get(past[k]) ?? 0) < 2; k--) since++;
+  for (let k = past.length - 1; k >= 0 && (total.get(past[k]) ?? 0) < RAIN_DAY_MM; k--) since++;
   const yest = past.length ? total.get(past[past.length - 1]) ?? 0 : 0;
   return { x, peak, tMax, rhMin, wsMax, since, yest, fullHistory: since >= past.length };
 }

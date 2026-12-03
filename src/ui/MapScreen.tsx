@@ -1,3 +1,4 @@
+import { rainText } from '../core/rain';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { BellRing, ChevronDown, Maximize2, Minimize2, Copy, Download, ClipboardList, Flame, Layers, LocateFixed, MapPin, MoreHorizontal, Navigation, Radio, Ruler, Satellite, Search, ShieldCheck, Trash2, Users, X } from 'lucide-preact';
 import L from 'leaflet';
@@ -641,12 +642,12 @@ function Conditions({ rows, wx }: { rows: FireDanger[]; wx: Weather | null }) {
                     <span class="font-semibold">{b.block}</span>
                     <span class={cx('px-1.5 py-0.5 rounded-md text-[11px] font-semibold', DANGER_STYLE[b.level])}>{DANGER_LABEL[b.level].toUpperCase()}{b.fwi != null ? ` · FWI ${Math.round(b.fwi)}` : ''}</span>
                   </div>
-                  <div class="text-muted num">Max {b.temp_max_c != null ? Math.round(b.temp_max_c) : '—'}°C · humidity {b.rh_min_pct ?? '—'}% · wind {b.wind_max_kmh ?? '—'} km/h{b.days_since_rain != null ? ` · ${b.days_since_rain === 0 ? 'rain yesterday' : `no rain ${b.days_since_rain >= 60 ? '60+' : b.days_since_rain} d`}` : ''}</div>
+                  <div class="text-muted num">Max {b.temp_max_c != null ? Math.round(b.temp_max_c) : '—'}°C · humidity {b.rh_min_pct ?? '—'}% · wind {b.wind_max_kmh ?? '—'} km/h{b.days_since_rain != null ? ` · ${rainText(b.days_since_rain, b.rain_24h_mm, 60)}` : ''}</div>
                 </div>
               ))}
             </div>
           )}
-          {!blocks.length && d && <div class="text-muted num">Today max {d.temp_max_c != null ? Math.round(d.temp_max_c) : '—'}°C, min humidity {d.rh_min_pct ?? '—'}%, wind up to {d.wind_max_kmh ?? '—'} km/h{d.days_since_rain != null ? ` · ${d.days_since_rain === 0 ? 'rain yesterday' : `no rain for ${d.days_since_rain >= 14 ? '14+' : d.days_since_rain} days`}` : ''}</div>}
+          {!blocks.length && d && <div class="text-muted num">Today max {d.temp_max_c != null ? Math.round(d.temp_max_c) : '—'}°C, min humidity {d.rh_min_pct ?? '—'}%, wind up to {d.wind_max_kmh ?? '—'} km/h{d.days_since_rain != null ? ` · ${rainText(d.days_since_rain, d.rain_24h_mm, 60)}` : ''}</div>}
           {wx && <div class="text-muted num">Now: wind {compass8(wx.windFrom)} {Math.round(wx.windKmh)} km/h{wx.gustKmh != null ? `, gusts ${Math.round(wx.gustKmh)}` : ''} · {Math.round(wx.tempC)}°C · humidity <span class={wx.rh < 30 ? 'text-fire-dark font-semibold' : ''}>{Math.round(wx.rh)}%</span>{age > 60 ? ` · reading ${age >= 120 ? `${Math.round(age / 60)} h` : `${age} min`} old` : ''}</div>}
           {blocks.length > 0 && <div class="text-[12px] text-faint leading-snug">Canadian Fire Weather Index for each block, from 60 days of weather and rain. Updated 05:45 and 11:45.</div>}
         </div>

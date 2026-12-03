@@ -93,7 +93,7 @@ Deno.serve(async (req) => {
     push = await sendPush(await users({ all: true }), {
       title,
       body: `${per}. ${worst.b.name} afternoon ${Math.round(p.t)}°C, humidity ${Math.round(p.rh)}%, wind ${compass8(p.wd)} ${Math.round(p.ws)} km/h` +
-        `${worst.r.since >= 3 ? `, no rain for ${worst.r.fullHistory ? `${worst.r.since}+` : worst.r.since} days` : ''}. ${ACTION[LEVELS[worst.lv]]}`,
+        `${worst.r.since >= 3 ? `, no rain (1 mm or more) for ${worst.r.fullHistory ? `${worst.r.since}+` : worst.r.since} days` : ''}. ${ACTION[LEVELS[worst.lv]]}`,
       url: '/#/map', tag: `danger-${today}`, urgent: worst.lv >= 3, kind: 'danger',
     });
   }
