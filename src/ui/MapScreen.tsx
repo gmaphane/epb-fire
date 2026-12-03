@@ -555,10 +555,13 @@ function CoordLine({ lat, lon }: { lat: number; lon: number }) {
 
 const HAZARD_LABEL: Record<string, string> = { road_blocked: 'Road blocked', tree_down: 'Tree down', bridge: 'Bridge unsafe', other: 'Hazard' };
 
-export const DANGER_LABEL: Record<string, string> = { low: 'Low', moderate: 'Moderate', high: 'High', very_high: 'Very high', extreme: 'Extreme' };
+/** Lowveld FDI classes (South Africa): the stored level keys stay low … extreme. */
+export const DANGER_LABEL: Record<string, string> = { low: 'Blue', moderate: 'Green', high: 'Yellow', very_high: 'Orange', extreme: 'Red' };
+const DANGER_MEANING: Record<string, string> = { low: 'low', moderate: 'moderate', high: 'dangerous', very_high: 'very dangerous', extreme: 'extremely dangerous' };
 export const DANGER_STYLE: Record<string, string> = {
-  low: 'bg-moss text-on-moss', moderate: 'bg-amber-bg text-amber', high: 'bg-[#E9822F] text-white', very_high: 'bg-fire text-on-fire', extreme: 'bg-[#A6031F] text-white',
+  low: 'bg-[#1F63B8] text-white', moderate: 'bg-[#2E7D32] text-white', high: 'bg-[#F2C230] text-[#2B2200]', very_high: 'bg-[#E9822F] text-white', extreme: 'bg-[#C8102E] text-white',
 };
+const fdiOf = (r: FireDanger) => (r.fdi != null ? ` ${Math.round(Number(r.fdi))}` : '');
 const DANGER_ACTION: Record<string, string> = {
   low: 'Normal patrols.',
   moderate: 'Standby crews at posts; watch for smoke.',
@@ -627,12 +630,12 @@ function Conditions({ rows, wx }: { rows: FireDanger[]; wx: Weather | null }) {
   return (
     <div class="pointer-events-auto flex flex-col items-start gap-1.5">
       <button data-testid="conditions" onClick={() => setOpen((v) => !v)} class="press h-9 rounded-pill shadow-capsule flex items-stretch overflow-hidden text-[13px] font-semibold num bg-card">
-        {d && <span data-testid="danger-pill" class={cx('pl-2.5 pr-3 flex items-center gap-1.5', DANGER_STYLE[d.level])}><Flame size={13} fill="currentColor" />{DANGER_LABEL[d.level].toUpperCase()}{mixed ? ` · ${top.join(', ')}` : ''}</span>}
+        {d && <span data-testid="danger-pill" class={cx('pl-2.5 pr-3 flex items-center gap-1.5', DANGER_STYLE[d.level])}><Flame size={13} fill="currentColor" />FDI {DANGER_LABEL[d.level].toUpperCase()}{mixed ? '' : fdiOf(d)}{mixed ? ` · ${top.join(', ')}` : ''}</span>}
         {wx && <span data-testid="wx-chip" class="px-3 flex items-center gap-1.5"><WindArrow from={wx.windFrom} size={15} />{compass8(wx.windFrom)} {Math.round(wx.windKmh)} km/h<span class="text-muted font-medium">· {Math.round(wx.tempC)}°</span>{age > 60 && <span class="text-amber font-medium">· old</span>}</span>}
       </button>
       {open && (
         <div class="bg-card rounded-[22px] shadow-l3 p-4 w-[300px] text-[13px] space-y-2 pop-in origin-top-left" data-testid="danger-detail">
-          {d && <div class="font-display text-[16px] leading-snug">{DANGER_LABEL[d.level]} fire danger{mixed ? ` in Block ${top.join(', ')}` : ''}{day !== today ? ' (yesterday)' : ''}</div>}
+          {d && <div class="font-display text-[16px] leading-snug">FDI {DANGER_LABEL[d.level]}{fdiOf(d)}: {DANGER_MEANING[d.level]}{mixed ? ` in Block ${top.join(', ')}` : ''}{day !== today ? ' (yesterday)' : ''}</div>}
           {d && <div class="text-[14px]">{DANGER_ACTION[d.level]}</div>}
           {blocks.length > 0 && (
             <div class="divide-y divide-line" data-testid="danger-blocks">
@@ -640,7 +643,7 @@ function Conditions({ rows, wx }: { rows: FireDanger[]; wx: Weather | null }) {
                 <div key={b.id} class="py-1.5" data-testid="danger-block">
                   <div class="flex items-center justify-between gap-2">
                     <span class="font-semibold">{b.block}</span>
-                    <span class={cx('px-1.5 py-0.5 rounded-md text-[11px] font-semibold', DANGER_STYLE[b.level])}>{DANGER_LABEL[b.level].toUpperCase()}{b.fwi != null ? ` · FWI ${Math.round(b.fwi)}` : ''}</span>
+                    <span class={cx('px-1.5 py-0.5 rounded-md text-[11px] font-semibold', DANGER_STYLE[b.level])}>{DANGER_LABEL[b.level].toUpperCase()}{b.fdi != null ? ` · FDI ${Math.round(Number(b.fdi))}` : b.fwi != null ? ` · FWI ${Math.round(b.fwi)}` : ''}</span>
                   </div>
                   <div class="text-muted num">Max {b.temp_max_c != null ? Math.round(b.temp_max_c) : '—'}°C · humidity {b.rh_min_pct ?? '—'}% · wind {b.wind_max_kmh ?? '—'} km/h{b.days_since_rain != null ? ` · ${rainText(b.days_since_rain, b.rain_24h_mm, 60)}` : ''}</div>
                 </div>
@@ -649,7 +652,7 @@ function Conditions({ rows, wx }: { rows: FireDanger[]; wx: Weather | null }) {
           )}
           {!blocks.length && d && <div class="text-muted num">Today max {d.temp_max_c != null ? Math.round(d.temp_max_c) : '—'}°C, min humidity {d.rh_min_pct ?? '—'}%, wind up to {d.wind_max_kmh ?? '—'} km/h{d.days_since_rain != null ? ` · ${rainText(d.days_since_rain, d.rain_24h_mm, 60)}` : ''}</div>}
           {wx && <div class="text-muted num">Now: wind {compass8(wx.windFrom)} {Math.round(wx.windKmh)} km/h{wx.gustKmh != null ? `, gusts ${Math.round(wx.gustKmh)}` : ''} · {Math.round(wx.tempC)}°C · humidity <span class={wx.rh < 30 ? 'text-fire-dark font-semibold' : ''}>{Math.round(wx.rh)}%</span>{age > 60 ? ` · reading ${age >= 120 ? `${Math.round(age / 60)} h` : `${age} min`} old` : ''}</div>}
-          {blocks.length > 0 && <div class="text-[12px] text-faint leading-snug">Canadian Fire Weather Index for each block, from 60 days of weather and rain. Updated 05:45 and 11:45.</div>}
+          {blocks.length > 0 && <div class="text-[12px] text-faint leading-snug">Lowveld Fire Danger Index (FDI) for each block: temperature, humidity and 14:00 wind, corrected for recent rain. Blue 0–20 · Green 21–45 · Yellow 46–60 · Orange 61–75 · Red 76+. Updated 05:45 and 11:45.</div>}
         </div>
       )}
     </div>

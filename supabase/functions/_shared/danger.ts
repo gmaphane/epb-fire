@@ -49,6 +49,12 @@ export function rate(H: Hourly, today: string) {
   let since = 0;
   for (let k = past.length - 1; k >= 0 && (total.get(past[k]) ?? 0) < RAIN_DAY_MM; k--) since++;
   const yest = past.length ? total.get(past[past.length - 1]) ?? 0 : 0;
-  return { x, peak, tMax, rhMin, wsMax, since, yest, fullHistory: since >= past.length };
+  // the last rain event (for the FDI rain correction): consecutive wet days ending on the last wet day
+  let eventMm = 0;
+  for (let k = past.length - 1 - since; k >= 0 && (total.get(past[k]) ?? 0) >= RAIN_DAY_MM; k--) eventMm += total.get(past[k]) ?? 0;
+  // afternoon wind (14:00, when the FDI is read); the afternoon peak if that hour is missing
+  const i14 = at.get(`${today}T14:00`);
+  const w14 = i14 != null ? H.wind_speed_10m[i14] : peak.ws;
+  return { x, peak, tMax, rhMin, wsMax, w14, since, yest, eventMm, fullHistory: since >= past.length };
 }
 

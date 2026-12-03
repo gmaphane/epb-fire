@@ -52,6 +52,7 @@ export interface Driver {
 export interface RiskResult { code: string; rating: Rating; score: number | null; drivers: Driver[]; why: string }
 
 const LEVEL: Record<string, 0 | 1 | 2 | 3> = { low: 0, moderate: 1, high: 2, very_high: 3, extreme: 3 };
+const FDI_NAME: Record<string, string> = { low: 'Blue', moderate: 'Green', high: 'Yellow', very_high: 'Orange', extreme: 'Red' };
 const LABEL: Record<string, string> = { low: 'Low', moderate: 'Moderate', high: 'High', very_high: 'Very high', extreme: 'Extreme', unknown: 'Unknown' };
 const hoursAgo = (iso: string | null | undefined, now: number) => (iso ? (now - Date.parse(iso)) / 3600e3 : Infinity);
 
@@ -147,10 +148,10 @@ export function rateCompartment(inp: RiskInputs): RiskResult {
     const today = new Date(now).toISOString().slice(0, 10);
     const row = inp.danger.find((r) => r.day === today && r.block === c.block);
     drivers.push({
-      key: 'weather', label: 'Fire weather today (FWI)', applies: true, weight: P.weights.weather,
+      key: 'weather', label: 'Fire danger today (FDI)', applies: true, weight: P.weights.weather,
       updated: row?.updated_at ?? row?.client_updated_at ?? null, stale: !row,
       score: row ? LEVEL[row.level] ?? null : null,
-      value: row ? `${LABEL[row.level] ?? row.level}${row.fwi != null ? ` (FWI ${Math.round(row.fwi)})` : ''}` : 'no rating for today',
+      value: row ? `${FDI_NAME[row.level] ?? row.level}${row.fdi != null ? ` (FDI ${Math.round(Number(row.fdi))})` : row.fwi != null ? ` (FWI ${Math.round(row.fwi)})` : ''}` : 'no rating for today',
     });
   }
 

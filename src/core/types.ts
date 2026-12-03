@@ -277,6 +277,7 @@ export interface FireDanger {
   day: string;
   block?: string | null; // 'Block A' … ; null/absent = estate row
   level: DangerLevel;
+  fdi?: number | null; // Lowveld Fire Danger Index (sets the level: Blue … Red)
   fwi?: number | null; // Canadian Fire Weather Index and its fuel moisture codes
   ffmc?: number | null;
   dmc?: number | null;
