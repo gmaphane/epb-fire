@@ -82,7 +82,7 @@ describe('is this a good spot? (checked while control places a group)', () => {
     const c = checkSpot(needs, [], at(D / 4));
     expect(c.verdict).toBe('good');
     expect(c.covers.map((x) => x.code)).toEqual(['A1', 'A2']);
-    expect(c.headline).toMatch(/^Good spot: covers A1, A2/);
+    expect(c.headline).toMatch(/^Covers A1, A2: young bamboo no other group covers/);
   });
   it('only adds to cover that is already there while other young bamboo has none: poor, with a better spot', () => {
     // just west of the group in A1: A1 and A2 are both nearer to that group

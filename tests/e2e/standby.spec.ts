@@ -59,6 +59,22 @@ for (const size of SIZES) {
       const verdict = await check.getAttribute('data-verdict');
       expect(['good', 'ok', 'poor']).toContain(verdict);
       await expect(page.getByTestId('spot-headline')).not.toBeEmpty();
+      // on a desktop the form takes the side panel (nothing scrolls behind it)
+      if (size.name === 'desktop') {
+        await expect(page.getByTestId('standby-panel').getByTestId('post-form')).toBeVisible();
+        await expect(page.getByTestId('blocks')).toHaveCount(0);
+      }
+      // drag the pin with the mouse: the place and the check follow it
+      const before = await page.getByTestId('post-place').innerText();
+      const pin = page.locator('[data-post="crew"][data-people="2"]');
+      const box = (await pin.boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2 + 90, { steps: 8 });
+      await page.mouse.up();
+      await expect(page.getByTestId('post-place')).not.toHaveText(before);
+      await expect(form).toHaveCount(1);
+      await page.getByTestId('people-count').focus();
       await page.keyboard.press('Enter');
       await expect(form).toBeHidden();
 

@@ -247,20 +247,20 @@ export function checkSpot(needs: CompNeed[], others: StandbyPost[], spot: { lat:
   } else if (fresh.length) {
     const away = best && bestN > fresh.length && !best.covers.every((c) => fresh.some((f) => f.code === c));
     verdict = away ? 'ok' : 'good';
-    headline = `Good spot: covers ${list(fresh.map((c) => c.code))} (${fresh.every((c) => c.alone) ? 'young bamboo with no other group' : 'the nearest group to it'}).`;
-    if (away) { better = best; headline = `Helps: covers ${list(fresh.map((c) => c.code))}. Near ${best!.code} a group would cover ${bestN}: ${list(best!.covers)}.`; }
+    headline = `Covers ${list(fresh.map((c) => c.code))}: ${fresh.every((c) => c.alone) ? 'young bamboo no other group covers' : 'this is the nearest group'}.`;
+    if (away) { better = best; headline = `Covers ${list(fresh.map((c) => c.code))}. A group near ${best!.code} would cover ${bestN} young compartments.`; }
   } else if (covers.length) {
     const has = covers.length === 1 ? 'already has a closer group' : 'already have closer groups';
     if (uncoveredElsewhere.length && best) {
       verdict = 'poor'; better = best;
-      headline = `${list(covers.map((c) => c.code))} ${has}. ${list(uncoveredElsewhere.map((n) => n.c.code))} has none: better near ${best.code}.`;
+      headline = `${list(covers.map((c) => c.code))} ${has}. ${uncoveredElsewhere.length} young ${uncoveredElsewhere.length === 1 ? 'compartment has' : 'compartments have'} no group: better near ${best.code}.`;
     } else {
       verdict = 'ok'; headline = `Extra cover: ${list(covers.map((c) => c.code))} ${has}. All young bamboo is covered.`;
     }
   } else {
     const here = needs.find((n) => distToComp(spot.lat, spot.lon, n.c) === 0);
     const why = here?.need === 'burnt' ? `${here.c.code} has already burnt and no` : 'No';
-    if (best) { verdict = 'poor'; better = best; headline = `${why} young bamboo within ${COVER_M / 1000} km. Better near ${best.code}: covers ${list(best.covers)}.`; }
+    if (best) { verdict = 'poor'; better = best; headline = `${why} young bamboo within ${COVER_M / 1000} km. Better near ${best.code}.`; }
     else { verdict = 'ok'; headline = `${why} young bamboo within ${COVER_M / 1000} km, but all young bamboo is already covered.`; }
   }
   const notes: string[] = [];

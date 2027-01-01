@@ -18,6 +18,10 @@ export const CONFIG = {
       'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
   },
   gps: {
+    // a computer without GPS (control room) reports a guess from its Wi-Fi / internet address, often kilometres off:
+    // the map only centres on, and draws, positions at least this accurate and this close to the estate
+    mapMaxAccuracyM: 1000,
+    mapMaxFromEstateKm: 40,
     goodAccuracyM: 10,
     fairAccuracyM: 20,
     perimeterMaxAccuracyM: 15,

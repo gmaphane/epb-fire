@@ -13,6 +13,7 @@ import {
 import { toast, useStore } from '../core/store';
 import type { BurntArea, Compartment, Shift, StandbyPost } from '../core/types';
 import { BurntImport } from './BurntImport';
+import { PanelSheet, SheetFooter, useWide } from './PanelSheet';
 import { Button, cx } from './kit';
 import { BURNT_STYLE, MapController } from './mapview';
 
@@ -31,6 +32,7 @@ export function StandbyScreen() {
     layers: x.layers, crewPositions: x.crewPositions, crews: x.crews, basemap: x.basemap, burntAreas: x.burntAreas, builtinBurnt: x.builtinBurnt, hiddenBurnt: x.hiddenBurnt,
   }));
   const canEdit = can(s.me?.role, 'dispatch');
+  const wide = useWide();
   const [sh, setSh] = useState<ShiftKey>(() => currentShift());
   const now = currentShift();
   const isNow = sh.date === now.date && sh.shift === now.shift;
@@ -117,7 +119,9 @@ export function StandbyScreen() {
       else L.circle([p.lat, p.lon], { radius: TRACTOR_REACH_M, color: '#C2410C', weight: 1, dashArray: '2 8', fill: false, interactive: false }).addTo(g);
       if (draft?.id === p.id) continue; // being moved: drawn at the new spot below
       const ck = checks.get(p.id);
-      const m = L.marker([p.lat, p.lon], { zIndexOffset: 1500, icon: postIcon(p, ck?.verdict), keyboard: false });
+      // control can drag a group to where it really is: the form opens at the new spot with its check
+      const m = L.marker([p.lat, p.lon], { zIndexOffset: 1500, icon: postIcon(p, ck?.verdict), keyboard: false, draggable: canEdit });
+      m.on('dragend', () => { const ll = m.getLatLng(); setComp(null); setDraft({ ...toDraft(p), lat: ll.lat, lon: ll.lng }); });
       m.bindTooltip(esc(p.kind === 'tractor' ? `Water tractor${p.leader ? ` · ${p.leader}` : ''}` : `${p.people} ${p.people === 1 ? 'person' : 'people'}${p.leader ? ` · ${p.leader}` : ''}${p.compartment ? ` · ${p.compartment}` : ''}${ck ? ` · ${ck.headline}` : ''}`), { direction: 'top', offset: [0, -20] });
       m.on('click', () => { if (canEdit) setDraft(toDraft(p)); });
       m.addTo(g);
@@ -125,7 +129,10 @@ export function StandbyScreen() {
     // the group being placed: where control clicked, with its reach
     if (draft) {
       if (draft.kind === 'crew') L.circle([draft.lat, draft.lon], { radius: COVER_M, color: '#1E3A8A', weight: 1.5, dashArray: '4 6', fillColor: '#1E3A8A', fillOpacity: 0.08, interactive: false }).addTo(g);
-      L.marker([draft.lat, draft.lon], { zIndexOffset: 1600, interactive: false, icon: postIcon({ kind: draft.kind, people: draft.people } as StandbyPost, draftCheck?.verdict, true) }).addTo(g);
+      const pin = L.marker([draft.lat, draft.lon], { zIndexOffset: 1600, draggable: true, keyboard: false, icon: postIcon({ kind: draft.kind, people: draft.people } as StandbyPost, draftCheck?.verdict, true) });
+      pin.bindTooltip('Drag to move', { direction: 'top', offset: [0, -20] });
+      pin.on('dragend', () => { const ll = pin.getLatLng(); setDraft((d) => (d ? { ...d, lat: ll.lat, lon: ll.lng } : d)); });
+      pin.addTo(g);
     }
     // the map being imported: a warm fill, no outline, so it can be checked against the compartments before importing
     if (preview) L.geoJSON(preview as any, { style: { stroke: false, fillColor: '#EA580C', fillOpacity: 0.45 }, interactive: false } as any).addTo(g);
@@ -151,6 +158,23 @@ export function StandbyScreen() {
     ctl.current?.flash?.(c.geojson);
   };
 
+  // one form at a time; on a desktop it takes the side panel, on a phone it is a sheet under the map
+  const sheet = draft
+    ? <PostForm d={draft} sh={sh} check={draftCheck} wide={wide} onChange={(d) => setDraft(d)} onClose={() => setDraft(null)} existing={posts.find((p) => p.id === draft.id)}
+        onCompartment={(code) => { setDraft(null); setComp(code); }} onBetter={(b) => { setDraft({ ...draft, lat: b.lat, lon: b.lon }); show(b.lat, b.lon, 14); }} />
+    : importing ? <BurntImport wide={wide} onClose={() => setImporting(false)} onPreview={setPreview} />
+    : comp ? <CompartmentStatusSheet code={comp} needs={needs} season={season} canEdit={canEdit} wide={wide} onClose={() => setComp(null)} onAddHere={(lat, lon) => addAt(lat, lon)} />
+    : null;
+  // the panel shows the form from the top, and goes back to where the list was when it closes
+  const aside = useRef<HTMLElement>(null);
+  const listScroll = useRef(0);
+  const open = !!sheet && wide;
+  useEffect(() => {
+    const a = aside.current;
+    if (!a) return;
+    if (open) { listScroll.current = a.scrollTop; a.scrollTop = 0; } else a.scrollTop = listScroll.current;
+  }, [open]);
+
   return (
     <div class="h-full flex flex-col lg:flex-row bg-surface" data-testid="standby-screen">
       <div class="relative h-[42vh] shrink-0 lg:shrink lg:h-full lg:flex-1 min-w-0">
@@ -165,7 +189,8 @@ export function StandbyScreen() {
         <Legend />
       </div>
 
-      <aside class="flex-1 min-h-0 lg:flex-none lg:w-[440px] xl:w-[480px] lg:h-full overflow-y-auto border-l border-line bg-surface" data-testid="standby-panel">
+      <aside ref={aside} class="flex-1 min-h-0 lg:flex-none lg:w-[440px] xl:w-[480px] lg:h-full overflow-y-auto overscroll-contain border-l border-line bg-surface" data-testid="standby-panel">
+        {open ? sheet : (
         <div class="p-4 lg:p-5 space-y-4">
           <header>
             <h1 class="font-display text-[26px] leading-tight">Standby deployment</h1>
@@ -244,12 +269,10 @@ export function StandbyScreen() {
             To log a group, click the map where the field says they are and type the number of people. To mark a compartment burnt, use "burnt?" in that form.
           </p>
         </div>
+        )}
       </aside>
 
-      {draft && <PostForm d={draft} sh={sh} check={draftCheck} onChange={(d) => setDraft(d)} onClose={() => setDraft(null)} existing={posts.find((p) => p.id === draft.id)}
-        onCompartment={(code) => { setDraft(null); setComp(code); }} onBetter={(b) => { setDraft({ ...draft, lat: b.lat, lon: b.lon }); show(b.lat, b.lon, 14); }} />}
-      {importing && <BurntImport onClose={() => setImporting(false)} onPreview={setPreview} />}
-      {comp && <CompartmentStatusSheet code={comp} needs={needs} season={season} canEdit={canEdit} onClose={() => setComp(null)} onAddHere={(lat, lon) => addAt(lat, lon)} />}
+      {!wide && sheet}
     </div>
   );
 }
@@ -465,8 +488,8 @@ function Stepper({ value, set, min = 0, max = 50, label, testid, compact }: { va
   );
 }
 
-function PostForm({ d, sh, check, onChange, onClose, existing, onCompartment, onBetter }: {
-  d: Draft; sh: ShiftKey; check: SpotCheck | null; onChange: (d: Draft) => void; onClose: () => void; existing?: StandbyPost;
+function PostForm({ d, sh, check, wide, onChange, onClose, existing, onCompartment, onBetter }: {
+  d: Draft; sh: ShiftKey; check: SpotCheck | null; wide: boolean; onChange: (d: Draft) => void; onClose: () => void; existing?: StandbyPost;
   onCompartment: (code: string) => void; onBetter: (b: { lat: number; lon: number }) => void;
 }) {
   const setD = onChange;
@@ -474,11 +497,11 @@ function PostForm({ d, sh, check, onChange, onClose, existing, onCompartment, on
   const comps = useStore((x) => x.compartments);
   const where = locate(d.lat, d.lon);
   const near = !where.compartment ? nearestCompartment(d.lat, d.lon, comps) : null;
-  const place = where.compartment ? `${where.block} · compartment ${where.compartment}` : near ? `${fmtNear(near.distM)} from ${near.code} (${near.block})` : 'Outside the estate';
+  const place = where.compartment ? `In ${where.compartment} (${where.block})` : near ? `${fmtNear(near.distM)} from ${near.code} (${near.block})` : 'Outside the estate';
   const code = where.compartment ?? (near && near.distM <= 2000 ? near.code : null);
   const tractor = d.kind === 'tractor';
   const people = useRef<HTMLInputElement>(null);
-  useEffect(() => { if (!existing) setTimeout(() => { people.current?.focus(); people.current?.select(); }, 50); }, []);
+  useEffect(() => { if (!existing && !tractor) setTimeout(() => { people.current?.focus(); people.current?.select(); }, 50); }, []);
   const save = async () => {
     if (busy) return;
     setBusy(true);
@@ -489,81 +512,74 @@ function PostForm({ d, sh, check, onChange, onClose, existing, onCompartment, on
     } catch (e) { toast((e as Error).message, 'err'); }
     setBusy(false);
   };
-  const onKey = (e: KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); void save(); } if (e.key === 'Escape') onClose(); };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') onClose();
+    if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement) && !(e.target instanceof HTMLElement && e.target.closest('summary'))) { e.preventDefault(); void save(); }
+  };
+  const kit = Object.values(d.equipment).reduce((a, v) => a + (Number(v) || 0), 0);
+  const input = 'mt-1 w-full h-11 px-4 rounded-xl border border-line bg-surface text-[16px]';
   return (
-    <div class="fixed inset-0 z-[1300] bg-black/20 lg:bg-transparent flex items-end lg:items-center justify-center lg:justify-end lg:pr-3 xl:pr-5 pointer-events-none">
-      <div class="pointer-events-auto bg-card w-full lg:w-[420px] xl:w-[460px] max-h-[58vh] lg:max-h-[92vh] overflow-y-auto rounded-t-[26px] lg:rounded-[26px] shadow-l3 p-5 pop-in" data-testid="post-form" role="dialog" aria-label={tractor ? 'Water tractor' : 'Standby group'} onKeyDown={onKey}>
+    <PanelSheet wide={wide} label={tractor ? 'Water tractor' : 'Standby group'} testid="post-form">
+      <div onKeyDown={onKey} class="flex-1">
         <div class="flex items-start gap-3">
           <span class={cx('w-11 h-11 rounded-full flex items-center justify-center text-white shrink-0', tractor ? 'bg-[#C2410C]' : 'bg-[#1E3A8A]')}>{tractor ? <Tractor size={21} /> : <Users size={21} />}</span>
           <div class="flex-1 min-w-0">
             <h2 class="font-display text-[22px] leading-tight">{tractor ? 'Water tractor' : existing ? 'Standby group' : 'New standby group'}</h2>
-            <div class="text-[14px] text-muted" data-testid="post-place">{place}</div>
+            <div class="text-[15px] text-muted" data-testid="post-place">{place}</div>
           </div>
           <button aria-label="Close" class="press w-10 h-10 rounded-full flex items-center justify-center text-muted" onClick={onClose}><X size={20} /></button>
         </div>
-        <div class="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[13.5px]">
-          <span class="text-muted flex items-center gap-1"><MapPin size={14} />Wrong place? Click the map again</span>
-          {code && <button class="text-cobalt font-semibold flex items-center gap-1" onClick={() => onCompartment(code)} data-testid="post-comp-link"><Flame size={14} />{code}: burnt?</button>}
-        </div>
-
-        {!existing && (
-          <div class="mt-3 flex gap-1 p-1 bg-sc rounded-pill" data-testid="post-kind">
-            {(['crew', 'tractor'] as const).map((k) => (
-              <button key={k} class={cx('press flex-1 h-10 rounded-pill text-[14.5px] font-semibold', d.kind === k ? 'bg-card text-ink shadow-l1' : 'text-muted')}
-                onClick={() => setD({ ...d, kind: k, people: k === 'crew' ? Math.max(1, d.people) : d.people })}>{k === 'crew' ? 'Standby group' : 'Water tractor'}</button>
-            ))}
-          </div>
-        )}
-
-        <div class="mt-3 flex items-center justify-between gap-3 py-1">
-          <label for="people-input" class="text-[17px] font-semibold">{tractor ? 'Crew on the tractor' : 'How many people?'}</label>
-          <div class="flex items-center gap-1.5">
-            <button aria-label="Fewer people" class="press w-12 h-12 rounded-full bg-sc flex items-center justify-center disabled:opacity-40" disabled={d.people <= (tractor ? 0 : 1)} onClick={() => setD({ ...d, people: Math.max(tractor ? 0 : 1, d.people - 1) })}><Minus size={20} /></button>
-            <input id="people-input" ref={people} type="text" inputMode="numeric" class="w-16 h-12 rounded-xl border-2 border-line bg-surface text-center text-[24px] font-bold num" value={String(d.people)}
-              onFocus={(e) => (e.target as HTMLInputElement).select()}
-              onInput={(e) => { const v = parseInt((e.target as HTMLInputElement).value.replace(/\D/g, ''), 10); setD({ ...d, people: Number.isFinite(v) ? Math.min(50, v) : 0 }); }}
-              data-testid="people-count" />
-            <button aria-label="More people" class="press w-12 h-12 rounded-full bg-sc flex items-center justify-center disabled:opacity-40" disabled={d.people >= 50} onClick={() => setD({ ...d, people: Math.min(50, d.people + 1) })}><Plus size={20} /></button>
-          </div>
-        </div>
-
-        {check && (
-          <div class={cx('mt-3 rounded-2xl px-4 py-3', VERDICT[check.verdict].bg)} data-testid="spot-check" data-verdict={check.verdict}>
-            <div class="text-[13px] font-bold uppercase tracking-wide">{VERDICT[check.verdict].label}</div>
-            <div class="text-[15px] leading-snug mt-0.5" data-testid="spot-headline">{check.headline}</div>
-            {check.notes.map((n) => <div key={n} class="text-[14px] mt-1">{n}</div>)}
-            {check.better && <button class="press mt-2 h-9 px-4 rounded-pill bg-white/70 text-ink text-[14px] font-semibold" onClick={() => onBetter(check.better!)} data-testid="spot-better">Move it near {check.better.code}</button>}
-          </div>
-        )}
+        <p class="mt-2 text-[13.5px] text-muted flex items-center gap-1.5"><MapPin size={14} class="shrink-0" />Wrong place? Drag the pin on the map.</p>
 
         {!tractor && (
-          <details class="mt-3 group" open={!!existing}>
-            <summary class="cursor-pointer text-[14px] font-semibold text-muted py-1">Equipment, leader and phone (optional)</summary>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-5 divide-y sm:divide-y-0 divide-line">
+          <div class="mt-4 flex items-center justify-between gap-3">
+            <label for="people-input" class="text-[18px] font-semibold">People</label>
+            <div class="flex items-center gap-1.5">
+              <button aria-label="Fewer people" class="press w-12 h-12 rounded-full bg-sc flex items-center justify-center disabled:opacity-40" disabled={d.people <= 1} onClick={() => setD({ ...d, people: Math.max(1, d.people - 1) })}><Minus size={20} /></button>
+              <input id="people-input" ref={people} type="text" inputMode="numeric" class="w-16 h-12 rounded-xl border-2 border-line bg-surface text-center text-[24px] font-bold num" value={String(d.people)}
+                onFocus={(e) => (e.target as HTMLInputElement).select()}
+                onInput={(e) => { const v = parseInt((e.target as HTMLInputElement).value.replace(/\D/g, ''), 10); setD({ ...d, people: Number.isFinite(v) ? Math.min(50, v) : 0 }); }}
+                data-testid="people-count" />
+              <button aria-label="More people" class="press w-12 h-12 rounded-full bg-sc flex items-center justify-center disabled:opacity-40" disabled={d.people >= 50} onClick={() => setD({ ...d, people: Math.min(50, d.people + 1) })}><Plus size={20} /></button>
+            </div>
+          </div>
+        )}
+
+        {check && (
+          <div class={cx('mt-4 rounded-2xl px-4 py-3', VERDICT[check.verdict].bg)} data-testid="spot-check" data-verdict={check.verdict}>
+            <div class="flex items-center gap-2 text-[15px] font-bold"><span class="w-3 h-3 rounded-full shrink-0" style={`background:${VERDICT[check.verdict].c}`} />{VERDICT[check.verdict].label}</div>
+            <div class="text-[15px] leading-snug mt-1" data-testid="spot-headline">{check.headline}</div>
+            {check.better && <button class="press mt-2.5 h-10 px-4 rounded-pill bg-white text-ink text-[14.5px] font-semibold shadow-l1" onClick={() => onBetter(check.better!)} data-testid="spot-better">Move it near {check.better.code}</button>}
+          </div>
+        )}
+        {!!check?.notes.length && <div class="mt-2 text-[14px] text-muted">{check.notes.join(' ')}</div>}
+
+        <details class="mt-4 border-t border-line pt-3" open={!!existing && (kit > 0 || !!d.leader || !!d.contact)}>
+          <summary class="cursor-pointer text-[15px] font-semibold text-muted">{tractor ? 'Driver and phone' : 'Equipment, leader, phone'} <span class="font-normal">(optional)</span></summary>
+          {!tractor && (
+            <div class="mt-1 grid grid-cols-1 gap-x-4 divide-y divide-line">
               {EQUIPMENT.map((e) => <Stepper key={e.key} label={e.label} value={d.equipment[e.key] ?? 0} set={(v) => setD({ ...d, equipment: { ...d.equipment, [e.key]: v } })} max={20} testid={`eq-${e.key}`} compact />)}
             </div>
-          </details>
-        )}
-        <div class="sm:grid sm:grid-cols-2 sm:gap-3"><div>
-        <label class="block mt-3 text-[14px] font-semibold text-muted">{tractor ? 'Driver' : 'Group leader'} (optional)</label>
-        <input class="mt-1 w-full h-11 px-4 rounded-xl border border-line bg-surface text-[16px]" value={d.leader} onInput={(e) => setD({ ...d, leader: (e.target as HTMLInputElement).value })} placeholder="Name" data-testid="post-leader" />
-        </div><div>
-        <label class="block mt-3 text-[14px] font-semibold text-muted">Phone or radio (optional)</label>
-        <input class="mt-1 w-full h-11 px-4 rounded-xl border border-line bg-surface text-[16px]" value={d.contact} onInput={(e) => setD({ ...d, contact: (e.target as HTMLInputElement).value })} placeholder="e.g. 024 123 4567 or Radio 3" inputMode="tel" data-testid="post-contact" />
-        </div></div>
-
-        <div class="sticky -bottom-5 -mx-5 px-5 pt-3 pb-5 -mb-5 mt-3 bg-card border-t border-line flex gap-2">
-          <Button kind="primary" size="lg" class="flex-1" disabled={busy || (!tractor && d.people < 1)} testid="post-save" onClick={() => void save()}>Save</Button>
-          {existing && <Button kind="secondary" size="lg" testid="post-remove" onClick={() => void endStandbyPost(existing).then(() => { toast('Removed from the map'); onClose(); }).catch((e) => toast((e as Error).message, 'err'))}>Remove</Button>}
-        </div>
+          )}
+          <label class="block mt-3 text-[14px] font-semibold text-muted">{tractor ? 'Driver' : 'Group leader'}</label>
+          <input class={input} value={d.leader} onInput={(e) => setD({ ...d, leader: (e.target as HTMLInputElement).value })} placeholder="Name" data-testid="post-leader" />
+          <label class="block mt-3 text-[14px] font-semibold text-muted">Phone or radio</label>
+          <input class={input} value={d.contact} onInput={(e) => setD({ ...d, contact: (e.target as HTMLInputElement).value })} placeholder="e.g. 024 123 4567 or Radio 3" inputMode="tel" data-testid="post-contact" />
+        </details>
+        {code && <button class="mt-3 mb-1 text-[13.5px] text-cobalt font-semibold flex items-center gap-1" onClick={() => onCompartment(code)} data-testid="post-comp-link"><Flame size={14} />Has {code} burnt? Mark it</button>}
       </div>
-    </div>
+
+      <SheetFooter>
+        <Button kind="primary" size="lg" class="flex-1" disabled={busy || (!tractor && d.people < 1)} testid="post-save" onClick={() => void save()}>Save</Button>
+        {existing && <Button kind="secondary" size="lg" testid="post-remove" onClick={() => void endStandbyPost(existing).then(() => { toast('Removed from the map'); onClose(); }).catch((e) => toast((e as Error).message, 'err'))}>Remove</Button>}
+      </SheetFooter>
+    </PanelSheet>
   );
 }
 
 // ---------------------------------------------------------------- burnt this season
 
-function CompartmentStatusSheet({ code, needs, season, canEdit, onClose, onAddHere }: { code: string; needs: CompNeed[]; season: string; canEdit: boolean; onClose: () => void; onAddHere: (lat: number, lon: number) => void }) {
+function CompartmentStatusSheet({ code, needs, season, canEdit, wide, onClose, onAddHere }: { code: string; needs: CompNeed[]; season: string; canEdit: boolean; wide: boolean; onClose: () => void; onAddHere: (lat: number, lon: number) => void }) {
   const n = needs.find((x) => x.c.code === code);
   const incidents = useStore((x) => x.incidents);
   const [busy, setBusy] = useState(false);
@@ -584,8 +600,8 @@ function CompartmentStatusSheet({ code, needs, season, canEdit, onClose, onAddHe
   );
   const c = n.c;
   return (
-    <div class="fixed inset-0 z-[1300] bg-black/30 flex items-end lg:items-center justify-center" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div class="bg-card w-full lg:w-[440px] rounded-t-[26px] lg:rounded-[26px] shadow-l3 p-5 pop-in" data-testid="comp-status" role="dialog" aria-label={`Compartment ${code}`}>
+    <PanelSheet wide={wide} label={`Compartment ${code}`} testid="comp-status">
+      <div class="pb-5">
         <div class="flex items-start gap-3">
           <div class="flex-1">
             <h2 class="font-display text-[24px] leading-tight">{code}</h2>
@@ -616,7 +632,7 @@ function CompartmentStatusSheet({ code, needs, season, canEdit, onClose, onAddHe
           <Button kind="secondary" full class="mt-4" icon={<Plus size={18} />} onClick={() => { const at = centreOf(c); onAddHere(at.lat, at.lon); }}>Add a standby group here</Button>
         )}
       </div>
-    </div>
+    </PanelSheet>
   );
 }
 

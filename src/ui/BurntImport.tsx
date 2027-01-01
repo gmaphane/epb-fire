@@ -7,6 +7,7 @@ import { seasonOf } from '../core/standby';
 import { toast, useStore } from '../core/store';
 import type { BurntArea, BurntSource } from '../core/types';
 import { Button, cx } from './kit';
+import { PanelSheet, SheetFooter } from './PanelSheet';
 
 const SOURCES: { k: BurntSource; label: string }[] = [
   { k: 'satellite', label: 'Satellite' },
@@ -19,7 +20,7 @@ const SOURCES: { k: BurntSource; label: string }[] = [
  * Step 1: choose the file. Step 2: check what it shows (which shapes are burnt, how much, which compartments it marks),
  * give it a name and date, and import. The shapes are shown on the map while the dialog is open.
  */
-export function BurntImport({ onClose, onPreview }: { onClose: () => void; onPreview: (g: GeoJSON.MultiPolygon | null) => void }) {
+export function BurntImport({ wide, onClose, onPreview }: { wide: boolean; onClose: () => void; onPreview: (g: GeoJSON.MultiPolygon | null) => void }) {
   const comps = useStore((x) => x.compartments);
   const estate = useMemo(() => estateBox(comps), [comps]);
   const [raw, setRaw] = useState<RawMap | null>(null);
@@ -85,8 +86,8 @@ export function BurntImport({ onClose, onPreview }: { onClose: () => void; onPre
 
   const label = 'block mt-4 text-[14px] font-semibold text-muted';
   return (
-    <div class="fixed inset-0 z-[1300] bg-black/20 lg:bg-transparent flex items-end lg:items-center lg:justify-end lg:pr-3 xl:pr-5 justify-center pointer-events-none">
-      <div class="pointer-events-auto bg-card w-full lg:w-[420px] xl:w-[460px] max-h-[58vh] lg:max-h-[92vh] overflow-y-auto rounded-t-[26px] lg:rounded-[26px] shadow-l3 p-5 pop-in" data-testid="burnt-import" role="dialog" aria-label="Import a burnt-area map">
+    <PanelSheet wide={wide} label="Import a burnt-area map" testid="burnt-import">
+      <div class="flex-1">
         <div class="flex items-start gap-3">
           <span class="w-11 h-11 rounded-full flex items-center justify-center bg-[#3A2A22] text-white shrink-0"><Flame size={21} /></span>
           <div class="flex-1 min-w-0">
@@ -168,11 +169,11 @@ export function BurntImport({ onClose, onPreview }: { onClose: () => void; onPre
           </>
         )}
 
-        <div class="sticky -bottom-5 -mx-5 px-5 pt-3 pb-5 -mb-5 mt-4 bg-card border-t border-line flex gap-2">
+      </div>
+        <SheetFooter>
           <Button kind="primary" size="lg" class="flex-1" disabled={busy || !prep?.parts || tooBig} testid="burnt-save" onClick={() => void save()}>Import</Button>
           <Button kind="secondary" size="lg" onClick={onClose}>Cancel</Button>
-        </div>
-      </div>
-    </div>
+        </SheetFooter>
+    </PanelSheet>
   );
 }

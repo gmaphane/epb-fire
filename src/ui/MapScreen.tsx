@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { BellRing, ChevronDown, Maximize2, Minimize2, Copy, Download, ClipboardList, Flame, Layers, LocateFixed, MapPin, MoreHorizontal, Navigation, Radio, Ruler, Satellite, Search, ShieldCheck, Trash2, Users, X } from 'lucide-preact';
 import L from 'leaflet';
 import { getState, setState, toast, useStore } from '../core/store';
-import { gps } from '../core/gps';
+import { gps, mapUsable, roughText } from '../core/gps';
 import { CONFIG } from '../config';
 import { DRYNESS_STYLE, EDGE_GAP_STYLE, fmtWindow, RATING_STYLE, MapController, RISK, type BarrierRef, type RouteLine } from './mapview';
 import { BarrierCheckSheet } from './BarrierCheckSheet';
@@ -170,11 +170,18 @@ export function MapScreen() {
     // the controller only rebuilds the layer groups whose data changed
     ctl.current?.render({ ...s, burntAreas: burntAll }, { selectedId: sel, ...handlers });
   }, [s.incidents, s.assets, s.compartments, s.roads, s.detections, s.hazards, s.perimeters, s.mapLayers, burntAll, s.layers, s.crewPositions, s.crews, s.me, s.fuelDryness, s.fireDanger, s.feedStatus, s.riskConfig, sel]);
+  // only a real position moves the map: a computer's network guess (no GPS) or a far-away fix leaves it on the estate
+  const warnedRough = useRef(false);
   useEffect(() => {
-    ctl.current?.setMe(g.fix);
-    if (g.fix && !followed.current && !s.mapFocus) {
+    const u = mapUsable(g.fix);
+    if (u.ok) ctl.current?.setMe(g.fix); else ctl.current?.hideMe();
+    if (!g.fix) return;
+    if (u.ok && !followed.current && !s.mapFocus) {
       followed.current = true;
       ctl.current?.map.setView([g.fix.lat, g.fix.lon], Math.max(ctl.current.map.getZoom(), 15));
+    } else if (!u.ok && !warnedRough.current) {
+      warnedRough.current = true;
+      toast(u.why === 'far' ? 'Your location is far from the estate, so the map stays on the estate.' : `This device's location is only a guess (${roughText(g.fix)}), so the map stays on the estate.`, 'warn');
     }
   }, [g.fix]);
   useEffect(() => {
@@ -345,7 +352,7 @@ export function MapScreen() {
         <div class="absolute right-3 z-[1000] flex flex-col gap-2.5" style={top(72)}>
           <RailButton label={full ? 'Exit full map' : 'Full map'} testid="rail-fullmap" active={full} onClick={() => { const v = !full; setState({ mapFull: v }); void metaSet('mapFull', v); closeAll(); setPanel(false); setTimeout(() => ctl.current?.resized(), 320); }}>{full ? <Minimize2 size={19} /> : <Maximize2 size={19} />}</RailButton>
           <RailButton label="Map layers" testid="rail-layers" active={panel} onClick={() => { setPanel((p) => !p); closeAll(); }}><Layers size={20} /></RailButton>
-          <RailButton label="My location" testid="rail-locate" tone="text-cobalt" onClick={() => { const f = gps.state.fix; if (f) ctl.current?.glide(f.lat, f.lon, Math.max(ctl.current.map.getZoom(), 16)); else toast('Waiting for GPS', 'warn'); }}><LocateFixed size={20} /></RailButton>
+          <RailButton label="My location" testid="rail-locate" tone="text-cobalt" onClick={() => { const f = gps.state.fix; const u = mapUsable(f); if (f && u.ok) ctl.current?.glide(f.lat, f.lon, Math.max(ctl.current.map.getZoom(), 16)); else if (f && u.why === 'far') toast('Your location is far from the estate', 'warn'); else if (f) toast(`No GPS on this device: its location is only a guess (${roughText(f)})`, 'warn'); else toast('Waiting for GPS', 'warn'); }}><LocateFixed size={20} /></RailButton>
           <RailButton label={bearing != null ? 'Turn north up' : 'Site view'} testid="rail-north" onClick={() => { if (bearing != null) ctl.current?.resetNorth(); else { const c = CONFIG.center; ctl.current?.map.flyTo([c.lat, c.lon], 14, { duration: 0.8 }); } }}>
             <span style={{ transform: `rotate(${-(bearing ?? 0)}deg)`, transition: 'transform .3s ease-out', display: 'inline-flex' }}><NorthDial /></span>
           </RailButton>

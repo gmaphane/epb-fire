@@ -96,6 +96,20 @@ class Gps {
 
 export const gps = new Gps();
 
+/**
+ * Can the map trust this position? No: a guess from the network (a desktop PC has no GPS), or a place far from the
+ * estate. Then the map stays on the estate instead of jumping to a strange spot.
+ */
+export function mapUsable(f: GpsFix | null): { ok: boolean; why: 'none' | 'rough' | 'far' | null } {
+  if (!f) return { ok: false, why: 'none' };
+  if (f.acc > CONFIG.gps.mapMaxAccuracyM) return { ok: false, why: 'rough' };
+  const dLat = ((f.lat - CONFIG.center.lat) * Math.PI) / 180, dLon = ((f.lon - CONFIG.center.lon) * Math.PI) / 180;
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos((f.lat * Math.PI) / 180) * Math.cos((CONFIG.center.lat * Math.PI) / 180) * Math.sin(dLon / 2) ** 2;
+  const km = 12742 * Math.asin(Math.sqrt(a));
+  return km > CONFIG.gps.mapMaxFromEstateKm ? { ok: false, why: 'far' } : { ok: true, why: null };
+}
+export const roughText = (f: GpsFix) => (f.acc >= 1000 ? `±${Math.round(f.acc / 1000)} km` : `±${Math.round(f.acc)} m`);
+
 export type Quality = 'good' | 'fair' | 'poor' | 'none';
 export function quality(f: GpsFix | null, now = Date.now()): Quality {
   if (!f) return 'none';

@@ -471,6 +471,12 @@ export class MapController {
   }
   resetNorth() { this.setRotation(null); }
 
+  /** Take the "you are here" dot off (e.g. the device only has a rough network guess of where it is). */
+  hideMe() {
+    this.meMarker?.remove(); this.meCircle?.remove();
+    this.meMarker = null; this.meCircle = null;
+  }
+
   setMe(fix: GpsFix | null, heading?: number | null) {
     if (!fix) return;
     const ll: L.LatLngExpression = [fix.lat, fix.lon];
