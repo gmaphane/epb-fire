@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { NearestCrews } from './NearestCrews';
 import { Camera, Navigation, Route as RouteIcon, Send, UserPlus } from 'lucide-preact';
 import { addNote, addPhoto, assignmentAction, photoBlob, setCategory, setReportSubmitted, setStatus } from '../core/actions';
 import { getState, toast, useStore } from '../core/store';
@@ -112,6 +113,7 @@ export function IncidentScreen({ id }: { id: string }) {
         </div>
       </div>
 
+      {isOpen(inc.status) && !inc.deleted_at && <div class="px-1"><NearestCrews lat={inc.lat} lon={inc.lon} /></div>}
       {isOpen(inc.status) && !inc.deleted_at && <div class="px-1"><SpreadPanel wx={wx} th={th} /></div>}
 
       {inc.notes && (

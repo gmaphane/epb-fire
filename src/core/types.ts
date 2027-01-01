@@ -354,6 +354,48 @@ export interface RiskConfig {
   updated_at?: string;
 }
 
+/**
+ * A standby group (or the water tractor) as control logs it after calling the field at the start of a shift:
+ * "in Block C we have 2 people in compartment 22". Most standby crews have no phone, so control places them.
+ * A row belongs to one shift; "ended_at" takes it off the map early (moved or stood down).
+ */
+export type StandbyKind = 'crew' | 'tractor';
+export type Shift = 'day' | 'night';
+export interface StandbyPost extends Local {
+  id: string;
+  kind: StandbyKind;
+  shift_date: string; // YYYY-MM-DD the shift started (a night shift belongs to the evening it began)
+  shift: Shift;
+  block: string | null;
+  compartment: string | null;
+  lat: number;
+  lon: number;
+  people: number;
+  equipment: Record<string, number>; // knapsack, beater, rake, cutlass, torch, radio: how many
+  leader: string;
+  contact: string; // phone or radio call sign
+  note: string;
+  logged_by: string;
+  logged_by_name: string;
+  ended_at: string | null;
+  client_updated_at: string;
+  updated_at?: string;
+}
+
+/** What control knows about a compartment this fire season: burnt inside, and whether the land around it has burnt. */
+export interface CompartmentStatus extends Local {
+  id: string; // `${season}|${compartment code}`
+  season: string; // "2026-27" (July to June)
+  compartment: string;
+  burnt_inside: boolean;
+  burnt_outside: boolean;
+  note: string;
+  set_by: string;
+  set_by_name: string;
+  client_updated_at: string;
+  updated_at?: string;
+}
+
 /** Tables replicated between device and server. */
 export const TABLES = [
   'incidents',
@@ -375,6 +417,8 @@ export const TABLES = [
   'fuel_dryness',
   'feed_status',
   'risk_config',
+  'standby_posts',
+  'compartment_status',
 ] as const;
 export type TableName = (typeof TABLES)[number];
 
@@ -390,6 +434,8 @@ export const WRITABLE: TableName[] = [
   'readiness',
   'crew_positions',
   'barrier_checks',
+  'standby_posts',
+  'compartment_status',
 ];
 /** Insert-only tables: replays must never overwrite. */
 export const APPEND_ONLY: TableName[] = ['incident_events', 'barrier_checks'];

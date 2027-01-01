@@ -1,4 +1,6 @@
 import type { Asset, Compartment, Crew, CrewPosition, Detection, Me, Road } from '../core/types';
+import { currentShift, seasonOf } from '../core/standby';
+import type { CompartmentStatus, StandbyPost } from '../core/types';
 
 /**
  * DEMO DATA ONLY — placeholder geometry around the PSP area (≈ 6.83 N, 0.81 W).
@@ -111,3 +113,16 @@ export function demoCrewPositions(now = Date.now()): CrewPosition[] {
     mk(2, 'Ama (Block C day)', '00000000-0000-4000-8000-000000000305', at(2, 1, 0.6, 0.2), 2),
   ];
 }
+
+/** Demo standby deployment for the shift running now: one group in Block A, one in Block C; Block B not called yet. */
+export function demoStandby(): StandbyPost[] {
+  const s = currentShift(), now = new Date().toISOString();
+  const base = { shift_date: s.date, shift: s.shift, logged_by: DEMO_USERS[0]?.id ?? 'demo', logged_by_name: 'Control (demo)', ended_at: null, client_updated_at: now, note: '' };
+  return [
+    { ...base, id: '00000000-0000-4000-8000-000000000501', kind: 'crew', block: 'Block A', compartment: 'DEMO-A02', ...at(0, 1, 0.55, 0.45), people: 3, equipment: { knapsack: 2, beater: 2, torch: 1 }, leader: 'Yaw', contact: '024 000 0001' },
+    { ...base, id: '00000000-0000-4000-8000-000000000502', kind: 'crew', block: 'Block C', compartment: 'DEMO-C06', ...at(2, 1, 0.5, 0.7), people: 1, equipment: {}, leader: 'Akosua', contact: 'Radio 4' },
+  ];
+}
+export const demoCompartmentStatus = (): CompartmentStatus[] => [
+  { id: `${seasonOf()}|DEMO-B04`, season: seasonOf(), compartment: 'DEMO-B04', burnt_inside: true, burnt_outside: false, note: '', set_by: 'demo', set_by_name: 'Control (demo)', client_updated_at: new Date().toISOString() },
+];

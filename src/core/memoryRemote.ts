@@ -1,4 +1,4 @@
-import { DEMO_ASSETS, DEMO_COMPARTMENTS, DEMO_CREWS, DEMO_ROADS, DEMO_USERS, demoCrewPositions, demoDetections } from '../data/demoSeed';
+import { DEMO_ASSETS, DEMO_COMPARTMENTS, DEMO_CREWS, DEMO_ROADS, DEMO_USERS, demoCompartmentStatus, demoCrewPositions, demoDetections, demoStandby } from '../data/demoSeed';
 import { RemoteError, type Remote } from './remote';
 import { APPEND_ONLY, TABLES, type Me, type TableName } from './types';
 
@@ -31,6 +31,8 @@ export class MemoryRemote implements Remote {
       put('crews', DEMO_CREWS);
       put('detections', demoDetections());
       put('crew_positions', demoCrewPositions());
+      put('standby_posts', demoStandby());
+      put('compartment_status', demoCompartmentStatus());
       const today = new Date().toISOString().slice(0, 10);
       put('fire_danger', [
         { id: today, day: today, block: null, level: 'high', fdi: 58, fwi: 26.4, ffwi: 24.1, temp_max_c: 34, rh_min_pct: 28, wind_max_kmh: 18, wind_from_deg: 45, days_since_rain: 9, rain_24h_mm: 0, basis: 'Worst block: Block A (demo)', client_updated_at: new Date().toISOString() },

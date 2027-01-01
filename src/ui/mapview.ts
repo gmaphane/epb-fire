@@ -619,6 +619,19 @@ export class MapController {
   }
 
   /** Cobalt routes: the primary one (mine) cased and solid, others (crews en route) thin dashed. */
+  /** This shift's standby groups (number = people) and the water tractor, logged by control. */
+  setStandby(posts: { id: string; kind: 'crew' | 'tractor'; lat: number; lon: number; people: number; compartment: string | null; leader: string }[]) {
+    const g = this.g.standby ?? (this.g.standby = L.layerGroup().addTo(this.map));
+    g.clearLayers();
+    for (const p of posts) {
+      const t = p.kind === 'tractor';
+      const inner = t ? '<span style="font:800 11px/1 system-ui,sans-serif;color:#fff">H₂O</span>' : `<span style="font:800 13px/1 system-ui,sans-serif;color:#fff">${p.people}</span>`;
+      L.marker([p.lat, p.lon], { zIndexOffset: 900, keyboard: false, icon: L.divIcon({ className: '', iconSize: [30, 30], iconAnchor: [15, 15], html: `<div style="width:30px;height:30px;border-radius:${t ? '9px' : '50%'};background:${t ? '#C2410C' : '#1E3A8A'};border:2.5px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center">${inner}</div>` }) })
+        .bindTooltip(esc(t ? `Water tractor${p.leader ? ` · ${p.leader}` : ''}` : `Standby: ${p.people} people${p.compartment ? ` at ${p.compartment}` : ''}${p.leader ? ` · ${p.leader}` : ''}`), { direction: 'top', offset: [0, -14] })
+        .addTo(g);
+    }
+  }
+
   setRoutes(routes: RouteLine[]) {
     const g = this.g.routes;
     g.clearLayers();

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { getAll, metaGet, onDbChange } from './db';
 import type {
-  Asset, Assignment, BarrierCheck, Compartment, FeedStatus, FuelDryness, RiskConfig, Crew, CrewPosition, FireDanger, Detection, Hazard, Incident, IncidentEvent, MapLayer, Me, Perimeter, PhotoRow, Readiness, Road, TableName,
+  Asset, Assignment, BarrierCheck, Compartment, CompartmentStatus, StandbyPost, FeedStatus, FuelDryness, RiskConfig, Crew, CrewPosition, FireDanger, Detection, Hazard, Incident, IncidentEvent, MapLayer, Me, Perimeter, PhotoRow, Readiness, Road, TableName,
 } from './types';
 import type { SyncState } from './sync';
 import type { Presence } from './presence';
@@ -28,6 +28,8 @@ export interface AppState {
   fuelDryness: FuelDryness[];
   feedStatus: FeedStatus[];
   riskConfig: RiskConfig[];
+  standbyPosts: StandbyPost[];
+  compartmentStatus: CompartmentStatus[];
   sync: SyncState | null;
   toast: { text: string; kind: 'ok' | 'warn' | 'err'; id: number } | null;
   theme: 'auto' | 'day' | 'night';
@@ -45,7 +47,7 @@ const initial: AppState = {
   booted: false,
   me: null,
   incidents: [], events: [], assignments: [], perimeters: [], photos: [], hazards: [], detections: [],
-  assets: [], compartments: [], roads: [], crews: [], crewPositions: [], fireDanger: [], readiness: null, mapLayers: [], barrierChecks: [], fuelDryness: [], feedStatus: [], riskConfig: [],
+  assets: [], compartments: [], roads: [], crews: [], crewPositions: [], fireDanger: [], readiness: null, mapLayers: [], barrierChecks: [], fuelDryness: [], feedStatus: [], riskConfig: [], standbyPosts: [], compartmentStatus: [],
   sync: null,
   toast: null,
   theme: 'auto',
@@ -96,7 +98,7 @@ export function useStore<T>(sel: (s: AppState) => T): T {
 const KEY: Record<TableName, keyof AppState> = {
   incidents: 'incidents', incident_events: 'events', assignments: 'assignments', perimeters: 'perimeters',
   photos: 'photos', hazards: 'hazards', detections: 'detections', assets: 'assets', compartments: 'compartments',
-  roads: 'roads', crews: 'crews', readiness: 'readiness', map_layers: 'mapLayers', crew_positions: 'crewPositions', fire_danger: 'fireDanger', barrier_checks: 'barrierChecks', fuel_dryness: 'fuelDryness', feed_status: 'feedStatus', risk_config: 'riskConfig',
+  roads: 'roads', crews: 'crews', readiness: 'readiness', map_layers: 'mapLayers', crew_positions: 'crewPositions', fire_danger: 'fireDanger', barrier_checks: 'barrierChecks', fuel_dryness: 'fuelDryness', feed_status: 'feedStatus', risk_config: 'riskConfig', standby_posts: 'standbyPosts', compartment_status: 'compartmentStatus',
 };
 
 async function load(t: TableName) {

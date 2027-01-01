@@ -1,4 +1,6 @@
 import { rainText } from '../core/rain';
+import { NearestCrews } from './NearestCrews';
+import { currentShift, postsFor } from '../core/standby';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { BellRing, ChevronDown, Maximize2, Minimize2, Copy, Download, ClipboardList, Flame, Layers, LocateFixed, MapPin, MoreHorizontal, Navigation, Radio, Ruler, Satellite, Search, ShieldCheck, Trash2, Users, X } from 'lucide-preact';
 import L from 'leaflet';
@@ -149,6 +151,9 @@ export function MapScreen() {
     return () => { c.destroy(); ctl.current = null; };
   }, []);
   useEffect(() => { ctl.current?.setBasemap(s.basemap); }, [s.basemap]);
+  const standby = useStore((x) => x.standbyPosts);
+  const shiftNow = currentShift();
+  useEffect(() => { ctl.current?.setStandby(s.layers.crews ? postsFor(standby, shiftNow) : []); }, [standby, shiftNow.date, shiftNow.shift, s.layers.crews]);
   // stable handlers so the map doesn't redraw fire markers just because this screen re-rendered
   const handlers = useMemo(() => ({
     onIncident: (id: string) => { setSel(id); setSelDet(null); setSelCmp(null); setPanel(false); setPresenceMenu(false); },
@@ -291,7 +296,7 @@ export function MapScreen() {
         <div ref={el} class="absolute inset-0" data-testid="map" />
 
         {/* Top: one search field (CalmRoutes style); hidden in full-map mode */}
-        <div class={cx('absolute left-3 right-3 z-[1000] flex items-center gap-2 transition-all duration-300', full && 'opacity-0 -translate-y-16 pointer-events-none')} style={top(10)} aria-hidden={full}>
+        <div class={cx('absolute left-3 right-3 lg:right-auto lg:w-[460px] z-[1000] flex items-center gap-2 transition-all duration-300', full && 'opacity-0 -translate-y-16 pointer-events-none')} style={top(10)} aria-hidden={full}>
           <div class="flex-1 min-w-0 h-[52px] bg-card rounded-pill shadow-capsule flex items-center pl-1.5 pr-2 gap-2">
             <button aria-label="Status and info" data-testid="appbar-info" onClick={() => setState({ overlay: 'info' })} class="press w-10 h-10 rounded-full bg-brand flex items-center justify-center shrink-0"><Flame size={18} class="text-[#FF6375]" fill="#FF6375" /></button>
             <button aria-label="Search" data-testid="appbar-search" onClick={() => setState({ overlay: 'search' })} class="flex-1 min-w-0 flex flex-col items-start text-left leading-tight">
@@ -379,7 +384,7 @@ export function MapScreen() {
         )}
 
         {/* Bottom sheet: one line by default, a card when something is chosen */}
-        <div class="absolute inset-x-0 bottom-0 z-[1150]" data-testid="map-sheet">
+        <div class="absolute inset-x-0 bottom-0 z-[1150] lg:left-4 lg:right-auto lg:bottom-4 lg:w-[460px] lg:[&>*]:rounded-b-sheet" data-testid="map-sheet">
           {barrier ? (
             <BarrierCheckSheet b={barrier} onClose={() => setBarrier(null)} />
           ) : inc && simBar && sim ? (
@@ -521,6 +526,7 @@ function IncidentCard({ inc, r, onClose, sharingFor, wx, threats: th, role, onMo
       )}
 
       <div class="mt-4"><CoordLine lat={inc.lat} lon={inc.lon} /></div>
+      {open && <div class="mt-4"><NearestCrews lat={inc.lat} lon={inc.lon} max={3} /></div>}
 
       <div class="flex items-center gap-2 mt-4">
         {open && (sharingFor

@@ -1,0 +1,426 @@
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import L from 'leaflet';
+import { ChevronLeft, ChevronRight, CircleCheck, Copy, MapPin, Minus, Moon, Pencil, Phone, Plus, Sun, Tractor, TriangleAlert, Users, X } from 'lucide-preact';
+import { copyShift, endStandbyPost, saveStandbyPost, setCompartmentStatus, locate } from '../core/actions';
+import { can } from '../core/flow';
+import { fmtNear, nearestCompartment } from '../core/place';
+import {
+  advise, centreOf, COVER_M, compartmentNeeds, currentShift, EQUIPMENT, kitText, postsFor, previousShift, seasonOf, shiftLabel, TRACTOR_REACH_M,
+  type Advice, type CompNeed,
+} from '../core/standby';
+import { toast, useStore } from '../core/store';
+import type { Shift, StandbyPost } from '../core/types';
+import { Button, cx } from './kit';
+import { MapController } from './mapview';
+
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+type ShiftKey = { date: string; shift: Shift };
+type Draft = { id?: string; kind: StandbyPost['kind']; lat: number; lon: number; people: number; equipment: Record<string, number>; leader: string; contact: string; note: string };
+
+/**
+ * Control room: log where the standby groups and the water tractor are for each day and night shift (from the
+ * shift-start call to each block), mark burnt compartments, and see whether the young bamboo is covered.
+ */
+export function StandbyScreen() {
+  const s = useStore((x) => ({
+    compartments: x.compartments, standbyPosts: x.standbyPosts, compartmentStatus: x.compartmentStatus, incidents: x.incidents, me: x.me,
+    assets: x.assets, roads: x.roads, detections: x.detections, hazards: x.hazards, perimeters: x.perimeters, mapLayers: x.mapLayers,
+    layers: x.layers, crewPositions: x.crewPositions, crews: x.crews, basemap: x.basemap,
+  }));
+  const canEdit = can(s.me?.role, 'dispatch');
+  const [sh, setSh] = useState<ShiftKey>(() => currentShift());
+  const now = currentShift();
+  const isNow = sh.date === now.date && sh.shift === now.shift;
+  const season = seasonOf();
+  const posts = useMemo(() => postsFor(s.standbyPosts, sh), [s.standbyPosts, sh.date, sh.shift]);
+  const prevKey = previousShift(sh);
+  const prevPosts = useMemo(() => postsFor(s.standbyPosts, prevKey), [s.standbyPosts, prevKey.date, prevKey.shift]);
+  const blocks = useMemo(() => [...new Set(s.compartments.map((c) => c.block).filter(Boolean))].sort(), [s.compartments]);
+  const needs = useMemo(() => compartmentNeeds(s.compartments, s.compartmentStatus, season), [s.compartments, s.compartmentStatus, season]);
+  const adv = useMemo(() => advise(needs, posts, blocks), [needs, posts, blocks]);
+
+  const [placing, setPlacing] = useState<null | { kind: StandbyPost['kind']; id?: string }>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [comp, setComp] = useState<string | null>(null);
+
+  // ---------------------------------------------------------------- map
+  const el = useRef<HTMLDivElement>(null);
+  const ctl = useRef<MapController | null>(null);
+  const layers = useMemo(() => ({ ...s.layers, risk_rating: false, dryness: false, crews: true, detections: false, compartments: true }), [s.layers]);
+  useEffect(() => {
+    const c = new MapController(el.current!);
+    ctl.current = c;
+    const ro = new ResizeObserver(() => c.map.invalidateSize());
+    ro.observe(el.current!);
+    return () => { ro.disconnect(); c.destroy(); ctl.current = null; };
+  }, []);
+  useEffect(() => { ctl.current?.setBasemap(s.basemap); }, [s.basemap]);
+  // show the whole estate once the compartments are there (on a first sign-in they arrive a moment after the page opens)
+  const fitted = useRef(false);
+  useEffect(() => {
+    const c = ctl.current;
+    if (!c || fitted.current || !s.compartments.length) return;
+    const pts: [number, number][] = [];
+    for (const cp of s.compartments) { const g = cp.geojson; const r = g.type === 'Polygon' ? g.coordinates[0] : g.coordinates[0][0]; for (const [x, y] of r) pts.push([y, x]); }
+    if (pts.length) { c.map.fitBounds(L.latLngBounds(pts), { padding: [30, 30] }); fitted.current = true; }
+  }, [s.compartments]);
+  const compClick = useRef<(code: string) => void>(() => {});
+  compClick.current = (code) => { if (!placing) setComp(code); };
+  const onCompartment = useMemo(() => (code: string) => compClick.current(code), []);
+  useEffect(() => {
+    ctl.current?.render({ ...s, incidents: s.incidents.filter((i) => !i.deleted_at), layers, fuelDryness: [], fireDanger: [], feedStatus: [], riskConfig: [] } as any, { onCompartment });
+  }, [s.compartments, s.incidents, s.assets, s.roads, s.mapLayers, s.crewPositions, layers]);
+  // placing a group: the next map click says where
+  useEffect(() => {
+    const c = ctl.current;
+    if (!c) return;
+    c.setPick(!!placing);
+    c.onClick(placing ? (lat, lon) => {
+      const old = placing.id ? posts.find((p) => p.id === placing.id) : undefined;
+      setDraft(old ? { ...toDraft(old), lat, lon } : { kind: placing.kind, lat, lon, people: placing.kind === 'crew' ? 2 : 1, equipment: {}, leader: '', contact: '', note: '' });
+      setPlacing(null);
+    } : null);
+    el.current?.classList.toggle('cursor-crosshair', !!placing);
+  }, [placing, posts]);
+  // coverage colours, groups, tractor and suggestions
+  useEffect(() => {
+    const c = ctl.current;
+    if (!c) return;
+    const g = c.extra();
+    g.clearLayers();
+    const coveredCodes = new Set(adv.covered.map((x) => x.n.c.code));
+    for (const n of needs) {
+      const st = needStyle(n, coveredCodes.has(n.c.code));
+      if (st) L.geoJSON(n.c.geojson as any, { style: st, interactive: false } as any).addTo(g);
+    }
+    for (const p of posts) {
+      if (p.kind === 'crew') L.circle([p.lat, p.lon], { radius: COVER_M, color: '#1E3A8A', weight: 1, dashArray: '4 6', fillColor: '#1E3A8A', fillOpacity: 0.05, interactive: false }).addTo(g);
+      else L.circle([p.lat, p.lon], { radius: TRACTOR_REACH_M, color: '#C2410C', weight: 1, dashArray: '2 8', fill: false, interactive: false }).addTo(g);
+      const m = L.marker([p.lat, p.lon], { zIndexOffset: 1500, icon: postIcon(p), keyboard: false });
+      m.bindTooltip(esc(p.kind === 'tractor' ? `Water tractor${p.leader ? ` · ${p.leader}` : ''}` : `${p.people} people${p.leader ? ` · ${p.leader}` : ''}${p.compartment ? ` · ${p.compartment}` : ''}`), { direction: 'top', offset: [0, -16] });
+      m.on('click', () => { if (canEdit) setDraft(toDraft(p)); });
+      m.addTo(g);
+    }
+    if (canEdit) for (const sg of adv.suggest) {
+      L.marker([sg.lat, sg.lon], { zIndexOffset: 1400, interactive: false, icon: L.divIcon({ className: '', iconSize: [0, 0], html: `<div class="anc" style="position:absolute;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center"><div style="background:#fff;color:#B91C1C;border:2px dashed #B91C1C;font:700 12px/1.1 system-ui,sans-serif;padding:4px 8px;border-radius:10px;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.25)">Put a group here</div><div style="width:2px;height:10px;background:#B91C1C"></div><div style="width:12px;height:12px;border-radius:50%;background:#B91C1C;border:2px solid #fff"></div></div>` }) }).addTo(g);
+    }
+  }, [needs, posts, adv, canEdit]);
+
+  const show = (lat: number, lon: number, z = 15) => ctl.current?.glide(lat, lon, z);
+  const startPlace = (kind: StandbyPost['kind'], id?: string) => { setComp(null); setDraft(null); setPlacing({ kind, id }); };
+  const addAt = (lat: number, lon: number, kind: StandbyPost['kind'] = 'crew') => { setComp(null); setDraft({ kind, lat, lon, people: kind === 'crew' ? 2 : 1, equipment: {}, leader: '', contact: '', note: '' }); show(lat, lon); };
+
+  return (
+    <div class="h-full flex flex-col lg:flex-row bg-surface" data-testid="standby-screen">
+      <div class="relative h-[42vh] shrink-0 lg:shrink lg:h-full lg:flex-1 min-w-0">
+        <div ref={el} class="absolute inset-0" data-testid="standby-map" />
+        {placing && (
+          <div class="absolute top-3 left-1/2 -translate-x-1/2 z-[500] bg-ink text-white rounded-2xl shadow-l3 px-5 py-3 flex items-center gap-4 text-[16px] font-semibold" data-testid="place-banner">
+            <MapPin size={20} />Click on the map where the {placing.kind === 'tractor' ? 'tractor' : 'group'} is
+            <button class="press h-9 px-4 rounded-pill bg-white/15 text-[14px]" onClick={() => setPlacing(null)}>Cancel</button>
+          </div>
+        )}
+        <Legend />
+      </div>
+
+      <aside class="flex-1 min-h-0 lg:flex-none lg:w-[440px] xl:w-[480px] lg:h-full overflow-y-auto border-l border-line bg-surface" data-testid="standby-panel">
+        <div class="p-4 lg:p-5 space-y-4">
+          <header>
+            <h1 class="font-display text-[26px] leading-tight">Standby deployment</h1>
+            <div class="mt-3 flex items-center gap-2">
+              <button aria-label="Earlier shift" class="press w-11 h-11 rounded-full bg-card border border-line flex items-center justify-center" onClick={() => setSh(previousShift(sh))}><ChevronLeft size={20} /></button>
+              <div class="flex-1 text-center">
+                <div class="text-[17px] font-semibold flex items-center justify-center gap-2" data-testid="shift-label">{sh.shift === 'day' ? <Sun size={18} class="text-amber" /> : <Moon size={18} class="text-cobalt" />}{shiftLabel(sh)}</div>
+                <div class="text-[13px] text-muted">{isNow ? 'Now' : <button class="underline" onClick={() => setSh(currentShift())}>Go to the current shift</button>}</div>
+              </div>
+              <button aria-label="Later shift" class="press w-11 h-11 rounded-full bg-card border border-line flex items-center justify-center" onClick={() => setSh(nextShift(sh))}><ChevronRight size={20} /></button>
+            </div>
+          </header>
+
+          <Summary adv={adv} groups={posts.filter((p) => p.kind === 'crew').length} />
+
+          {canEdit && (
+            <div class="grid grid-cols-2 gap-2">
+              <Button kind="primary" size="lg" icon={<Plus size={20} />} testid="add-group" onClick={() => startPlace('crew')}>Add group</Button>
+              <Button kind="secondary" size="lg" icon={<Tractor size={20} />} testid="place-tractor" onClick={() => (adv.tractor.post ? startPlace('tractor', adv.tractor.post.id) : startPlace('tractor'))}>{adv.tractor.post ? 'Move tractor' : 'Place tractor'}</Button>
+              {!posts.length && prevPosts.length > 0 && (
+                <Button kind="tonal" class="col-span-2" icon={<Copy size={18} />} testid="copy-shift"
+                  onClick={() => void copyShift(prevPosts, sh).then(() => toast(`Copied ${prevPosts.length} from the ${prevKey.shift === 'day' ? 'day' : 'night'} shift. Change what is different.`)).catch((e) => toast((e as Error).message, 'err'))}>
+                  Same as {prevKey.shift === 'day' ? 'the day shift' : 'last night'} ({prevPosts.length})
+                </Button>
+              )}
+            </div>
+          )}
+
+          <Section title="1. Call each block" testid="blocks">
+            {blocks.map((b) => {
+              const ps = posts.filter((p) => p.kind === 'crew' && p.block === b);
+              const ppl = ps.reduce((a, p) => a + p.people, 0);
+              return (
+                <div key={b} class="flex items-center gap-3 py-2.5" data-testid="block-row">
+                  <span class={cx('w-9 h-9 rounded-full flex items-center justify-center shrink-0', ps.length ? 'bg-moss text-on-moss' : 'bg-amber-bg text-amber')}>{ps.length ? <CircleCheck size={19} /> : <Phone size={17} />}</span>
+                  <div class="flex-1 min-w-0">
+                    <div class="text-[16px] font-semibold">{b}</div>
+                    <div class="text-[14px] text-muted">{ps.length ? `${ps.length} ${ps.length === 1 ? 'group' : 'groups'} · ${ppl} ${ppl === 1 ? 'person' : 'people'}` : 'Not logged yet: call them'}</div>
+                  </div>
+                </div>
+              );
+            })}
+          </Section>
+
+          <Section title="2. What to do" testid="advice">
+            <AdviceList adv={adv} canEdit={canEdit} show={show} addAt={addAt} onEdit={(p) => setDraft(toDraft(p))} />
+          </Section>
+
+          <Section title={`3. Groups this shift (${posts.length})`} testid="groups">
+            {!posts.length && <p class="text-[15px] text-muted py-2">None logged yet. Press <b>Add group</b>, then click on the map.</p>}
+            {posts.map((p) => (
+              <button key={p.id} class="w-full text-left py-3 flex items-start gap-3 active:bg-surface-low" data-testid="group-row" onClick={() => { show(p.lat, p.lon); if (canEdit) setDraft(toDraft(p)); }}>
+                <span class={cx('w-10 h-10 rounded-full flex items-center justify-center shrink-0 text-white font-bold text-[15px]', p.kind === 'tractor' ? 'bg-[#C2410C]' : 'bg-[#1E3A8A]')}>{p.kind === 'tractor' ? <Tractor size={19} /> : p.people}</span>
+                <div class="flex-1 min-w-0">
+                  <div class="text-[16px] font-semibold">{p.kind === 'tractor' ? 'Water tractor' : `${p.people} ${p.people === 1 ? 'person' : 'people'}`}{p.compartment ? ` · ${p.compartment}` : ''}<span class="text-muted font-normal">{p.block ? ` · ${p.block}` : ''}</span></div>
+                  <div class="text-[14px] text-muted">{[p.leader, p.contact, kitText(p.equipment)].filter(Boolean).join(' · ') || 'No details'}</div>
+                </div>
+                {canEdit && <Pencil size={17} class="text-muted mt-1 shrink-0" />}
+              </button>
+            ))}
+          </Section>
+
+          <p class="lg:hidden text-[13px] text-muted leading-snug">Map: <b class="text-[#B91C1C]">red</b> = young bamboo not covered, <b class="text-[#15803D]">green</b> = covered, <b>dark</b> = burnt, blue circles = standby groups (number = people), orange = water tractor.</p>
+          <p class="text-[13px] text-faint leading-snug">
+            A group covers young bamboo within {COVER_M / 1000} km (about 20 minutes on foot). Young bamboo = planted in the last 3 years.
+            Click a compartment on the map to mark it burnt this season, or that the land around it has burnt.
+          </p>
+        </div>
+      </aside>
+
+      {draft && <PostForm d={draft} sh={sh} onClose={() => setDraft(null)} onMove={() => { setPlacing({ kind: draft.kind, id: draft.id }); setDraft(null); }} existing={posts.find((p) => p.id === draft.id)} />}
+      {comp && <CompartmentStatusSheet code={comp} needs={needs} season={season} canEdit={canEdit} onClose={() => setComp(null)} onAddHere={(lat, lon) => addAt(lat, lon)} />}
+    </div>
+  );
+}
+
+const nextShift = (s: ShiftKey): ShiftKey => (s.shift === 'day' ? { date: s.date, shift: 'night' } : { date: new Date(Date.parse(s.date) + 864e5).toISOString().slice(0, 10), shift: 'day' });
+const toDraft = (p: StandbyPost): Draft => ({ id: p.id, kind: p.kind, lat: p.lat, lon: p.lon, people: p.people, equipment: { ...(p.equipment ?? {}) }, leader: p.leader, contact: p.contact, note: p.note });
+
+function needStyle(n: CompNeed, covered: boolean): L.PathOptions | null {
+  if (n.need === 'burnt') return { color: '#1F2937', weight: 1.5, fillColor: '#111827', fillOpacity: 0.55 };
+  if (n.need === 'protect') return covered
+    ? { color: '#15803D', weight: 2.5, fillColor: '#22C55E', fillOpacity: 0.35 }
+    : { color: '#B91C1C', weight: 3, fillColor: '#EF4444', fillOpacity: n.urgent ? 0.5 : 0.3 };
+  if (n.burntOutside) return { color: '#4B5563', weight: 2, dashArray: '6 5', fill: false };
+  return null;
+}
+
+function postIcon(p: StandbyPost) {
+  const tractor = p.kind === 'tractor';
+  const inner = tractor
+    ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m10 11 11 .9a1 1 0 0 1 .8 1.1l-.665 4.158a1 1 0 0 1-.988.842H20"/><path d="M16 18h-5"/><path d="M18 5a1 1 0 0 0-1 1v5.573"/><path d="M3 4h8.129a1 1 0 0 1 .99.863L13 11.246"/><path d="M4 11V4"/><path d="M7 15h.01"/><path d="M8 10.1V4"/><circle cx="18" cy="18" r="2"/><circle cx="7" cy="15" r="5"/></svg>'
+    : `<span style="font:800 15px/1 system-ui,sans-serif;color:#fff">${p.people}</span>`;
+  return L.divIcon({ className: '', iconSize: [36, 36], iconAnchor: [18, 18], html: `<div style="width:36px;height:36px;border-radius:${tractor ? '10px' : '50%'};background:${tractor ? '#C2410C' : '#1E3A8A'};border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;cursor:pointer">${inner}</div>` });
+}
+
+const Section = ({ title, children, testid }: { title: string; children: any; testid?: string }) => (
+  <section class="bg-card rounded-2xl border border-line px-4 py-3" data-testid={testid}>
+    <h2 class="text-[13px] font-bold uppercase tracking-wide text-muted mb-1">{title}</h2>
+    <div class="divide-y divide-line">{children}</div>
+  </section>
+);
+
+function Summary({ adv, groups }: { adv: Advice; groups: number }) {
+  const n = adv.protect.length, un = adv.uncovered.length;
+  const good = adv.ok;
+  return (
+    <div class={cx('rounded-2xl px-4 py-4 flex items-start gap-3', good ? 'bg-moss text-on-moss' : un ? 'bg-fire-bg text-on-fire-bg' : 'bg-amber-bg text-amber')} data-testid="standby-summary">
+      {good ? <CircleCheck size={28} class="shrink-0" /> : <TriangleAlert size={28} class="shrink-0" />}
+      <div>
+        <div class="text-[19px] font-bold leading-snug">
+          {!n ? 'No young bamboo to protect' : un ? `${un} of ${n} young compartments not covered` : `All ${n} young compartments covered`}
+        </div>
+        <div class="text-[15px] mt-0.5 opacity-90">{groups} {groups === 1 ? 'group' : 'groups'} · {adv.people} {adv.people === 1 ? 'person' : 'people'} · {adv.tractor.post ? 'tractor placed' : 'tractor not placed'}</div>
+      </div>
+    </div>
+  );
+}
+
+function AdviceList({ adv, canEdit, show, addAt, onEdit }: { adv: Advice; canEdit: boolean; show: (lat: number, lon: number, z?: number) => void; addAt: (lat: number, lon: number, kind?: StandbyPost['kind']) => void; onEdit: (p: StandbyPost) => void }) {
+  const items: { tone: 'fire' | 'amber' | 'ok'; text: any; act?: any }[] = [];
+  for (const b of adv.blocksMissing) items.push({ tone: 'amber', text: <>Call <b>{b}</b>: no standby logged yet.</> });
+  for (const sg of adv.suggest) {
+    items.push({
+      tone: 'fire',
+      text: <>Put a group near <b>{sg.code}</b> ({sg.block}). It would cover {sg.covers.join(', ')}.</>,
+      act: <>{canEdit && <SmallBtn testid="add-here" onClick={() => addAt(sg.lat, sg.lon)}>Add group here</SmallBtn>}<SmallBtn onClick={() => show(sg.lat, sg.lon, 14)}>Show</SmallBtn></>,
+    });
+  }
+  for (const p of adv.idle) {
+    items.push({ tone: 'amber', text: <>The group {p.compartment ? <>at <b>{p.compartment}</b></> : <>in {p.block ?? 'the estate'}</>} ({p.people}) is not near young bamboo.{adv.suggest[0] ? <> Could move to <b>{adv.suggest[0].code}</b>.</> : ''}</>, act: <SmallBtn onClick={() => { show(p.lat, p.lon); if (canEdit) onEdit(p); }}>Open</SmallBtn> });
+  }
+  for (const t of adv.thin) items.push({ tone: 'amber', text: <>Group {t.p.compartment ? <>at <b>{t.p.compartment}</b></> : ''}: {t.why}.</>, act: <SmallBtn onClick={() => { show(t.p.lat, t.p.lon); if (canEdit) onEdit(t.p); }}>Open</SmallBtn> });
+  const tr = adv.tractor;
+  if (!tr.post) items.push({ tone: 'fire', text: <>Place the <b>water tractor</b>.{tr.centre ? <> The most central spot is near <b>{tr.centre.code}</b>.</> : ''}</>, act: tr.centre && canEdit ? <SmallBtn testid="tractor-here" onClick={() => addAt(tr.centre!.lat, tr.centre!.lon, 'tractor')}>Place it there</SmallBtn> : undefined });
+  else {
+    if (tr.far.length) items.push({ tone: 'amber', text: <>The tractor is more than {TRACTOR_REACH_M / 1000} km from {tr.far.slice(0, 4).map((f) => f.code).join(', ')}{tr.far.length > 4 ? ` and ${tr.far.length - 4} more` : ''}.</> });
+    if (tr.moveKm && tr.centre) items.push({ tone: 'amber', text: <>Moving the tractor near <b>{tr.centre.code}</b> would bring it {tr.moveKm} km closer to the furthest young bamboo.</>, act: <SmallBtn onClick={() => show(tr.centre!.lat, tr.centre!.lon, 14)}>Show</SmallBtn> });
+  }
+  if (!items.length) items.push({ tone: 'ok', text: <>Deployment looks good: every young compartment has a group within {COVER_M / 1000} km and the tractor is central.</> });
+  return (
+    <>
+      {items.map((it, i) => (
+        <div key={i} class="py-3 flex items-start gap-3" data-testid="advice-item">
+          <span class={cx('mt-1.5 w-3 h-3 rounded-full shrink-0', it.tone === 'fire' ? 'bg-fire' : it.tone === 'amber' ? 'bg-amber' : 'bg-moss')} />
+          <div class="flex-1 min-w-0">
+            <div class="text-[15.5px] leading-snug">{it.text}</div>
+            {it.act && <div class="mt-2 flex flex-wrap gap-2">{it.act}</div>}
+          </div>
+        </div>
+      ))}
+    </>
+  );
+}
+
+const SmallBtn = ({ children, onClick, testid }: { children: any; onClick: () => void; testid?: string }) => (
+  <button data-testid={testid} class="press h-9 px-4 rounded-pill bg-sc text-ink text-[14px] font-semibold" onClick={onClick}>{children}</button>
+);
+
+function Legend() {
+  const row = (sw: string, t: string) => <div class="flex items-center gap-2"><span class="w-4 h-4 rounded-[4px] shrink-0" style={sw} />{t}</div>;
+  return (
+    <div class="hidden lg:block absolute left-3 top-3 z-[400] bg-card/95 rounded-2xl shadow-l2 px-3.5 py-3 text-[13px] space-y-1.5" data-testid="standby-legend">
+      {row('background:rgba(239,68,68,.55);border:2px solid #B91C1C', 'Young bamboo, not covered')}
+      {row('background:rgba(34,197,94,.4);border:2px solid #15803D', 'Young bamboo, covered')}
+      {row('background:rgba(17,24,39,.6)', 'Burnt this season')}
+      {row('border:2px dashed #4B5563', 'Land around burnt')}
+      <div class="flex items-center gap-2"><span class="w-4 h-4 rounded-full bg-[#1E3A8A] border-2 border-white shadow shrink-0" />Standby group (number = people)</div>
+      <div class="flex items-center gap-2"><span class="w-4 h-4 rounded-[4px] bg-[#C2410C] border-2 border-white shadow shrink-0" />Water tractor</div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- the group / tractor form
+
+function Stepper({ value, set, min = 0, max = 50, label, testid, compact }: { value: number; set: (v: number) => void; min?: number; max?: number; label: string; testid?: string; compact?: boolean }) {
+  return (
+    <div class={cx('flex items-center justify-between gap-2', compact ? 'py-1' : 'py-2')}>
+      <span class={compact ? 'text-[15px] leading-tight' : 'text-[16px]'}>{label}</span>
+      <div class="flex items-center gap-1">
+        <button aria-label={`Fewer: ${label}`} class="press w-11 h-11 rounded-full bg-sc flex items-center justify-center disabled:opacity-40" disabled={value <= min} onClick={() => set(Math.max(min, value - 1))}><Minus size={18} /></button>
+        <span class="w-10 text-center text-[20px] font-bold num" data-testid={testid}>{value}</span>
+        <button aria-label={`More: ${label}`} class="press w-11 h-11 rounded-full bg-sc flex items-center justify-center disabled:opacity-40" disabled={value >= max} onClick={() => set(Math.min(max, value + 1))}><Plus size={18} /></button>
+      </div>
+    </div>
+  );
+}
+
+function PostForm({ d: d0, sh, onClose, onMove, existing }: { d: Draft; sh: ShiftKey; onClose: () => void; onMove: () => void; existing?: StandbyPost }) {
+  const [d, setD] = useState(d0);
+  useEffect(() => setD(d0), [d0.id, d0.lat, d0.lon]);
+  const [busy, setBusy] = useState(false);
+  const comps = useStore((x) => x.compartments);
+  const where = locate(d.lat, d.lon);
+  const near = !where.compartment ? nearestCompartment(d.lat, d.lon, comps) : null;
+  const place = where.compartment ? `${where.block} · compartment ${where.compartment}` : near ? `${fmtNear(near.distM)} from ${near.code} (${near.block})` : 'Outside the estate';
+  const tractor = d.kind === 'tractor';
+  const save = async () => {
+    setBusy(true);
+    try {
+      await saveStandbyPost({ ...d, shift_date: sh.date, shift: sh.shift });
+      toast(tractor ? 'Tractor position saved' : 'Group saved');
+      onClose();
+    } catch (e) { toast((e as Error).message, 'err'); }
+    setBusy(false);
+  };
+  return (
+    <div class="fixed inset-0 z-[1000] bg-black/40 flex items-end lg:items-center justify-center" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div class="bg-card w-full lg:w-[460px] max-h-[92vh] overflow-y-auto rounded-t-[26px] lg:rounded-[26px] shadow-l3 p-5 pop-in" data-testid="post-form" role="dialog" aria-label={tractor ? 'Water tractor' : 'Standby group'}>
+        <div class="flex items-start gap-3">
+          <span class={cx('w-11 h-11 rounded-full flex items-center justify-center text-white shrink-0', tractor ? 'bg-[#C2410C]' : 'bg-[#1E3A8A]')}>{tractor ? <Tractor size={21} /> : <Users size={21} />}</span>
+          <div class="flex-1 min-w-0">
+            <h2 class="font-display text-[22px] leading-tight">{tractor ? 'Water tractor' : existing ? 'Standby group' : 'New standby group'}</h2>
+            <div class="text-[14px] text-muted" data-testid="post-place">{place}</div>
+          </div>
+          <button aria-label="Close" class="press w-10 h-10 rounded-full flex items-center justify-center text-muted" onClick={onClose}><X size={20} /></button>
+        </div>
+        <button class="mt-2 text-[14px] text-cobalt font-semibold flex items-center gap-1.5" onClick={onMove}><MapPin size={15} />Wrong place? Click the map again</button>
+
+        <div class="mt-3 border-y border-line">
+          <Stepper label={tractor ? 'Crew on the tractor' : 'Number of people'} value={d.people} set={(v) => setD({ ...d, people: v })} min={tractor ? 0 : 1} testid="people-count" />
+        </div>
+        {!tractor && (
+          <>
+            <div class="mt-3 text-[14px] font-semibold text-muted">Equipment they have</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-5 divide-y sm:divide-y-0 divide-line">
+              {EQUIPMENT.map((e) => <Stepper key={e.key} label={e.label} value={d.equipment[e.key] ?? 0} set={(v) => setD({ ...d, equipment: { ...d.equipment, [e.key]: v } })} max={20} testid={`eq-${e.key}`} compact />)}
+            </div>
+          </>
+        )}
+
+        <div class="sm:grid sm:grid-cols-2 sm:gap-3"><div>
+        <label class="block mt-4 text-[14px] font-semibold text-muted">{tractor ? 'Driver' : 'Group leader'} (optional)</label>
+        <input class="mt-1 w-full h-12 px-4 rounded-xl border border-line bg-surface text-[16px]" value={d.leader} onInput={(e) => setD({ ...d, leader: (e.target as HTMLInputElement).value })} placeholder="Name" data-testid="post-leader" />
+        </div><div>
+        <label class="block mt-4 text-[14px] font-semibold text-muted">Phone or radio (optional)</label>
+        <input class="mt-1 w-full h-12 px-4 rounded-xl border border-line bg-surface text-[16px]" value={d.contact} onInput={(e) => setD({ ...d, contact: (e.target as HTMLInputElement).value })} placeholder="e.g. 024 123 4567 or Radio 3" inputMode="tel" data-testid="post-contact" />
+        </div></div>
+        <label class="block mt-3 text-[14px] font-semibold text-muted">Note (optional)</label>
+        <input class="mt-1 w-full h-12 px-4 rounded-xl border border-line bg-surface text-[16px]" value={d.note} onInput={(e) => setD({ ...d, note: (e.target as HTMLInputElement).value })} placeholder={tractor ? 'e.g. tank full, hose checked' : 'e.g. at the junction near the camp'} />
+
+        <div class="sticky -bottom-5 -mx-5 px-5 pt-3 pb-5 -mb-5 mt-3 bg-card border-t border-line flex gap-2">
+          <Button kind="primary" size="lg" class="flex-1" disabled={busy} testid="post-save" onClick={() => void save()}>Save</Button>
+          {existing && <Button kind="secondary" size="lg" testid="post-remove" onClick={() => void endStandbyPost(existing).then(() => { toast('Removed from the map'); onClose(); }).catch((e) => toast((e as Error).message, 'err'))}>Remove</Button>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- burnt this season
+
+function CompartmentStatusSheet({ code, needs, season, canEdit, onClose, onAddHere }: { code: string; needs: CompNeed[]; season: string; canEdit: boolean; onClose: () => void; onAddHere: (lat: number, lon: number) => void }) {
+  const n = needs.find((x) => x.c.code === code);
+  const incidents = useStore((x) => x.incidents);
+  const [busy, setBusy] = useState(false);
+  if (!n) return null;
+  const seasonStart = Date.parse(`${season.slice(0, 4)}-07-01T00:00:00Z`);
+  const fires = incidents.filter((i) => !i.deleted_at && i.status !== 'dismissed' && i.compartment === code && Date.parse(i.reported_at) >= seasonStart);
+  const set = async (f: { burnt_inside: boolean; burnt_outside: boolean }) => {
+    setBusy(true);
+    try { await setCompartmentStatus(code, season, f); toast(`${code} updated`); } catch (e) { toast((e as Error).message, 'err'); }
+    setBusy(false);
+  };
+  const Toggle = ({ on, label, sub, onClick, testid }: { on: boolean; label: string; sub: string; onClick: () => void; testid: string }) => (
+    <button disabled={!canEdit || busy} data-testid={testid} aria-pressed={on} onClick={onClick}
+      class={cx('press w-full text-left rounded-2xl border-2 px-4 py-3 flex items-center gap-3', on ? 'border-ink bg-ink text-white' : 'border-line bg-surface')}>
+      <span class={cx('w-6 h-6 rounded-md border-2 flex items-center justify-center shrink-0', on ? 'border-white bg-white text-ink' : 'border-outline-v')}>{on && <CircleCheck size={16} />}</span>
+      <span><span class="block text-[16px] font-semibold">{label}</span><span class={cx('block text-[13.5px]', on ? 'text-white/80' : 'text-muted')}>{sub}</span></span>
+    </button>
+  );
+  const c = n.c;
+  return (
+    <div class="fixed inset-0 z-[1000] bg-black/30 flex items-end lg:items-center justify-center" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div class="bg-card w-full lg:w-[440px] rounded-t-[26px] lg:rounded-[26px] shadow-l3 p-5 pop-in" data-testid="comp-status" role="dialog" aria-label={`Compartment ${code}`}>
+        <div class="flex items-start gap-3">
+          <div class="flex-1">
+            <h2 class="font-display text-[24px] leading-tight">{code}</h2>
+            <div class="text-[14px] text-muted">{c.block} · {n.why}</div>
+          </div>
+          <button aria-label="Close" class="press w-10 h-10 rounded-full flex items-center justify-center text-muted" onClick={onClose}><X size={20} /></button>
+        </div>
+        {fires.length > 0 && !n.burntInside && (
+          <div class="mt-3 rounded-xl bg-amber-bg text-amber px-3.5 py-2.5 text-[14px]" data-testid="fire-hint">
+            {fires.length === 1 ? 'A fire was' : `${fires.length} fires were`} recorded here this season ({fires.map((f) => f.code ?? f.label).join(', ')}). Did it burn?
+          </div>
+        )}
+        <div class="mt-4 space-y-2">
+          <Toggle testid="burnt-inside" on={n.burntInside} label="Burnt this season" sub="The compartment itself has burnt: no standby needed here" onClick={() => void set({ burnt_inside: !n.burntInside, burnt_outside: n.burntOutside })} />
+          <Toggle testid="burnt-outside" on={n.burntOutside} label="Land around it has burnt" sub="Less fuel outside, so fire is less likely to come in" onClick={() => void set({ burnt_inside: n.burntInside, burnt_outside: !n.burntOutside })} />
+        </div>
+        {!canEdit && <p class="mt-3 text-[13px] text-muted">Only control (coordinators) can change this.</p>}
+        {canEdit && n.need === 'protect' && (
+          <Button kind="secondary" full class="mt-4" icon={<Plus size={18} />} onClick={() => { const at = centreOf(c); onAddHere(at.lat, at.lon); }}>Add a standby group here</Button>
+        )}
+      </div>
+    </div>
+  );
+}
+

@@ -6,8 +6,9 @@ import { gps, keepAwake } from './gps';
 import { getState } from './store';
 import { setPresence, stopResponding } from './presence';
 import { nowIso } from './time';
+import { nearestCompartment } from './place';
 import type {
-  Assignment, AssignmentState, BarrierCheck, EventKind, Hazard, Incident, IncidentEvent, IncidentStatus, Perimeter, PhotoRow, Vertex,
+  Assignment, AssignmentState, BarrierCheck, CompartmentStatus, EventKind, StandbyPost, Hazard, Incident, IncidentEvent, IncidentStatus, Perimeter, PhotoRow, Vertex,
 } from './types';
 
 const me = () => {
@@ -302,4 +303,56 @@ export async function finishPerimeter(id: string) {
 
 export async function saveTheme(t: 'auto' | 'day' | 'night') {
   await metaSet('theme', t);
+}
+
+// ---------- standby deployment (control logs it from the shift-start radio / phone call) ----------
+
+export type StandbyInput = Pick<StandbyPost, 'kind' | 'shift_date' | 'shift' | 'lat' | 'lon' | 'people' | 'equipment' | 'leader' | 'contact' | 'note'> & { id?: string };
+
+/** Save a standby group or the tractor. Block and compartment come from where it was placed on the map. */
+export async function saveStandbyPost(inp: StandbyInput): Promise<StandbyPost> {
+  const m = me();
+  if (!can(m.role, 'dispatch')) throw new Error('Only control (coordinators) can log the standby deployment');
+  if (inp.kind === 'crew' && !(inp.people >= 1 && inp.people <= 50)) throw new Error('Enter how many people are at this spot (1–50)');
+  const prev = inp.id ? await getRow<StandbyPost>('standby_posts', inp.id) : undefined;
+  const where = locate(inp.lat, inp.lon);
+  const near = !where.compartment ? nearestCompartment(inp.lat, inp.lon, getState().compartments) : null;
+  const now = nowIso();
+  const row: StandbyPost = {
+    id: inp.id ?? uuid(), kind: inp.kind, shift_date: inp.shift_date, shift: inp.shift,
+    block: where.block ?? (near && near.distM <= 5000 ? near.block : null), compartment: where.compartment ?? (near && near.distM <= 2000 ? near.code : null),
+    lat: inp.lat, lon: inp.lon, people: inp.kind === 'tractor' ? Math.max(0, inp.people || 0) : Math.round(inp.people),
+    equipment: Object.fromEntries(Object.entries(inp.equipment ?? {}).filter(([, v]) => Number(v) > 0).map(([k, v]) => [k, Math.round(Number(v))])),
+    leader: inp.leader.trim(), contact: inp.contact.trim(), note: inp.note.trim(),
+    logged_by: prev?.logged_by ?? m.id, logged_by_name: prev?.logged_by_name ?? m.name ?? '', ended_at: null, client_updated_at: now,
+  };
+  await putLocal('standby_posts', row);
+  return row;
+}
+
+/** Take a group off the map (moved or stood down). Kept in the record. */
+export async function endStandbyPost(p: StandbyPost) {
+  if (!can(me().role, 'dispatch')) throw new Error('Only control can change the standby deployment');
+  await putLocal('standby_posts', { ...p, ended_at: nowIso(), client_updated_at: nowIso() });
+}
+
+/** Start a shift from the last one: same spots, people and equipment. Control then adjusts what changed. */
+export async function copyShift(from: StandbyPost[], to: { date: string; shift: StandbyPost['shift'] }) {
+  if (!can(me().role, 'dispatch')) throw new Error('Only control can log the standby deployment');
+  const m = me(), now = nowIso();
+  for (const p of from) {
+    await putLocal('standby_posts', { ...p, id: uuid(), shift_date: to.date, shift: to.shift, ended_at: null, logged_by: m.id, logged_by_name: m.name ?? '', client_updated_at: now, _sync: undefined });
+  }
+}
+
+/** Mark a compartment burnt this season (inside) and/or the land around it burnt. */
+export async function setCompartmentStatus(code: string, season: string, f: { burnt_inside: boolean; burnt_outside: boolean; note?: string }) {
+  const m = me();
+  if (!can(m.role, 'dispatch')) throw new Error('Only control (coordinators) can mark burnt areas');
+  const row: CompartmentStatus = {
+    id: `${season}|${code}`, season, compartment: code, burnt_inside: f.burnt_inside, burnt_outside: f.burnt_outside,
+    note: (f.note ?? '').trim(), set_by: m.id, set_by_name: m.name ?? '', client_updated_at: nowIso(),
+  };
+  await putLocal('compartment_status', row);
+  return row;
 }

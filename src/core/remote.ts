@@ -47,7 +47,7 @@ export function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit = {
 }
 
 const TIMEOUT_MS = 15_000;
-const REALTIME: TableName[] = ['incidents', 'incident_events', 'assignments', 'perimeters', 'hazards', 'detections', 'readiness', 'crew_positions', 'fire_danger'];
+const REALTIME: TableName[] = ['incidents', 'incident_events', 'assignments', 'perimeters', 'hazards', 'detections', 'readiness', 'crew_positions', 'fire_danger', 'standby_posts', 'compartment_status'];
 
 function classify(err: { message?: string; code?: string; details?: string } | null, status: number): RemoteError {
   const msg = err?.message || `HTTP ${status}`;

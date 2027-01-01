@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { BellRing, Flame, Satellite, List, Map as MapIcon, Settings, Users, Search, X, Droplets, MapPin, Square } from 'lucide-preact';
+import { BellRing, Flame, ShieldCheck, Satellite, List, Map as MapIcon, Settings, Users, Search, X, Droplets, MapPin, Square } from 'lucide-preact';
 import { assignmentAction } from '../core/actions';
 import { chime, startAlarm, stopAlarm } from '../core/alarm';
 import { isOpen } from '../core/flow';
@@ -17,6 +17,7 @@ import { PerimeterScreen } from './PerimeterScreen';
 import { SyncScreen } from './SyncScreen';
 import { CrewsScreen } from './CrewsScreen';
 import { AdminScreen } from './AdminScreen';
+import { StandbyScreen } from './StandbyScreen';
 import { SignIn } from './SignIn';
 import { Tour, tourSeen } from './Tour';
 import { autoPack } from '../core/tiles';
@@ -35,6 +36,7 @@ import { placeOf } from '../core/place';
 const TABS = [
   { id: 'map', label: 'Map', icon: MapIcon },
   { id: 'incidents', label: 'Fires', icon: List },
+  { id: 'standby', label: 'Standby', icon: ShieldCheck },
   { id: 'crews', label: 'Crews', icon: Users },
   { id: 'sync', label: 'Settings', icon: Settings },
 ] as const;
@@ -316,11 +318,12 @@ export function App() {
     case 'sync': screen = <SyncScreen />; break;
     case 'crews': screen = <CrewsScreen />; break;
     case 'admin': screen = <AdminScreen />; break;
+    case 'standby': screen = <StandbyScreen />; break;
     default: screen = <MapScreen />;
   }
   // Report Fire is always ≤ 1 tap away (FR-REP-01). On the map it sits under the tool rail; elsewhere above the nav.
-  const showFab = !['report', 'perimeter', 'dispatch', 'navigate', 'admin'].includes(r);
-  const onMap = !['incidents', 'incident', 'crews', 'sync', 'admin', 'navigate', 'perimeter', 'report', 'dispatch'].includes(r);
+  const showFab = !['report', 'perimeter', 'dispatch', 'navigate', 'admin', 'standby'].includes(r);
+  const onMap = !['incidents', 'incident', 'crews', 'sync', 'admin', 'navigate', 'perimeter', 'report', 'dispatch', 'standby'].includes(r);
 
   return (
     <div class="h-full flex flex-col relative bg-surface" data-night={night}>
@@ -332,7 +335,8 @@ export function App() {
         </div>
       </div>
       <PresenceGuard />
-      <div class="flex-1 min-h-0 relative">{screen}</div>
+      <div class="flex-1 min-h-0 flex flex-col lg:flex-row">
+      <div class="flex-1 min-h-0 min-w-0 relative">{screen}</div>
       {showFab && (onMap ? (
         // On the map: the red button at the foot of the tool rail, clear of any sheet
         <button data-testid="report-fab" aria-label="Report fire" onClick={() => go('report')}
@@ -348,24 +352,31 @@ export function App() {
         </button>
       ))}
       {!full && !(onMap && mapFull) && (
-        <nav class="shrink-0 bg-card border-t border-line pb-safe z-[1200] sheet-enter" aria-label="Main">
-          <div class="flex items-center justify-around h-[68px] px-2">
+        // phones: tab bar at the foot; control-room screens (≥1024 px): a labelled sidebar on the left
+        <nav class="shrink-0 bg-card border-t border-line pb-safe z-[1200] sheet-enter lg:order-first lg:w-[210px] lg:border-t-0 lg:border-r lg:pb-0" aria-label="Main">
+          <div class="hidden lg:flex items-center gap-2.5 px-4 pt-5 pb-4">
+            <span class="w-10 h-10 rounded-full bg-brand flex items-center justify-center shrink-0"><Flame size={19} class="text-[#FF6375]" fill="#FF6375" /></span>
+            <span class="font-display text-[19px] leading-tight">{CONFIG.appName}</span>
+          </div>
+          <div class="flex items-center justify-around h-[68px] px-2 lg:flex-col lg:items-stretch lg:justify-start lg:h-auto lg:gap-1 lg:px-3">
             {TABS.map((t) => {
               const Icon = t.icon;
               const active = tab === t.id;
               const badge = t.id === 'sync' && sync && (sync.pending > 0 || sync.errors > 0);
               return (
                 <a key={t.id} href={'#/' + t.id} data-testid={'tab-' + t.id} aria-current={active ? 'page' : undefined}
-                  class={cx('press relative flex flex-col items-center justify-center gap-1 min-w-[64px] min-h-[48px] text-[12px] transition-colors', active ? 'text-ink font-semibold' : 'text-faint font-medium')}>
-                  <span class={cx('flex items-center justify-center h-8 w-14 rounded-pill transition-colors', active && 'bg-fire-bg text-fire-dark')}><Icon size={21} strokeWidth={active ? 2.2 : 1.8} /></span>
+                  class={cx('press relative flex flex-col items-center justify-center gap-1 min-w-[64px] min-h-[48px] text-[12px] transition-colors lg:flex-row lg:justify-start lg:gap-3 lg:px-2 lg:min-h-[54px] lg:rounded-2xl lg:text-[17px]', active ? 'text-ink font-semibold lg:bg-fire-bg' : 'text-faint font-medium lg:text-muted lg:hover:bg-surface-low')}>
+                  <span class={cx('flex items-center justify-center h-8 w-14 rounded-pill transition-colors lg:w-9', active && 'bg-fire-bg text-fire-dark')}><Icon size={21} strokeWidth={active ? 2.2 : 1.8} /></span>
                   {t.label}
                   {badge && <span class={cx('absolute top-0.5 right-3 w-2 h-2 rounded-full', sync!.errors ? 'bg-fire' : 'bg-amber')} />}
                 </a>
               );
             })}
           </div>
+          <div class="hidden lg:block px-4 pt-6"><button data-testid="side-report" onClick={() => go('report')} class="press w-full h-[54px] rounded-pill bg-fire text-on-fire font-semibold text-[16px] flex items-center justify-center gap-2 shadow-l1"><Flame size={19} fill="currentColor" />Report fire</button></div>
         </nav>
       )}
+      </div>
       {tour && <Tour onDone={() => setTour(false)} />}
       {overlay === 'search' && <SearchOverlay />}
       {overlay === 'info' && <InfoOverlay />}
