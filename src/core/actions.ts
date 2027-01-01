@@ -336,6 +336,12 @@ export async function endStandbyPost(p: StandbyPost) {
   await putLocal('standby_posts', { ...p, ended_at: nowIso(), client_updated_at: nowIso() });
 }
 
+/** Put back a group that was just taken off the map (Undo). */
+export async function restoreStandbyPost(p: StandbyPost) {
+  if (!can(me().role, 'dispatch')) throw new Error('Only control can change the standby deployment');
+  await putLocal('standby_posts', { ...p, ended_at: null, client_updated_at: nowIso() });
+}
+
 /** Start a shift from the last one: same spots, people and equipment. Control then adjusts what changed. */
 export async function copyShift(from: StandbyPost[], to: { date: string; shift: StandbyPost['shift'] }) {
   if (!can(me().role, 'dispatch')) throw new Error('Only control can log the standby deployment');

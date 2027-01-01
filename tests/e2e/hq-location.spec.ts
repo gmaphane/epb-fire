@@ -1,8 +1,8 @@
 // A control-room computer with no GPS: the browser puts it in Accra (wrong). Control sets "This computer is at HQ"
 // in Settings; the map then shows HQ, and after a reload it is still HQ.
-import { expect, test } from '@playwright/test';
+import { devices, expect, test } from '@playwright/test';
 
-test.use({ viewport: { width: 1440, height: 900 }, baseURL: process.env.BASE_URL ?? 'http://localhost:4173', permissions: ['geolocation'], geolocation: { latitude: 5.6037, longitude: -0.187, accuracy: 150 } });
+test.use({ ...(({ defaultBrowserType, ...d }) => d)(devices['Desktop Chrome']), viewport: { width: 1440, height: 900 }, baseURL: process.env.BASE_URL ?? 'http://localhost:4173', permissions: ['geolocation'], geolocation: { latitude: 5.6037, longitude: -0.187, accuracy: 150 } });
 
 test('a computer the browser puts far away can be set to HQ', async ({ page }) => {
   await page.goto('/');

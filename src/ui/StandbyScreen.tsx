@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import L from 'leaflet';
-import { ChevronLeft, ChevronRight, CircleCheck, Copy, Eye, EyeOff, FileUp, Flame, MapPin, Search, Minus, Moon, Pencil, Phone, Plus, Sun, Tractor, Trash2, TriangleAlert, Users, X } from 'lucide-preact';
-import { copyShift, endStandbyPost, removeBurntArea, saveStandbyPost, setCompartmentStatus, locate } from '../core/actions';
+import { ChevronLeft, ChevronRight, CircleCheck, Copy, Eye, EyeOff, FileUp, Flame, MapPin, Search, Minus, Moon, Phone, Plus, Sun, Tractor, Trash2, TriangleAlert, Users, X } from 'lucide-preact';
+import { copyShift, endStandbyPost, removeBurntArea, restoreStandbyPost, saveStandbyPost, setCompartmentStatus, locate } from '../core/actions';
 import { AROUND_M, burnStats, pct, scarsOf } from '../core/burnt';
 import { isBuiltinCopy, mergeBurnt, setBuiltinHidden } from '../core/builtinBurnt';
 import { can } from '../core/flow';
@@ -122,8 +122,10 @@ export function StandbyScreen() {
       // control can drag a group to where it really is: the form opens at the new spot with its check
       const m = L.marker([p.lat, p.lon], { zIndexOffset: 1500, icon: postIcon(p, ck?.verdict), keyboard: false, draggable: canEdit });
       m.on('dragend', () => { const ll = m.getLatLng(); setComp(null); setDraft({ ...toDraft(p), lat: ll.lat, lon: ll.lng }); });
-      m.bindTooltip(esc(p.kind === 'tractor' ? `Water tractor${p.leader ? ` · ${p.leader}` : ''}` : `${p.people} ${p.people === 1 ? 'person' : 'people'}${p.leader ? ` · ${p.leader}` : ''}${p.compartment ? ` · ${p.compartment}` : ''}${ck ? ` · ${ck.headline}` : ''}`), { direction: 'top', offset: [0, -20] });
+      m.bindTooltip(esc(p.kind === 'tractor' ? `Water tractor${p.leader ? ` · ${p.leader}` : ''}` : `${p.people} ${p.people === 1 ? 'person' : 'people'}${p.leader ? ` · ${p.leader}` : ''}${p.compartment ? ` · ${p.compartment}` : ''}${ck ? ` · ${ck.headline}` : ''}`) + (canEdit ? (!L.Browser.mobile ? '<div style="opacity:.7;font-size:11px;margin-top:2px">Click to edit, right-click to remove</div>' : '') : ''), { direction: 'top', offset: [0, -20] });
       m.on('click', () => { if (canEdit) setDraft(toDraft(p)); });
+      // right-click removes (mouse only: on a phone a long press could do it while dragging the pin)
+      if (canEdit && !L.Browser.mobile) m.on('contextmenu', (e: L.LeafletMouseEvent) => { L.DomEvent.preventDefault(e.originalEvent); removePost(p); });
       m.addTo(g);
     }
     // the group being placed: where control clicked, with its reach
@@ -239,7 +241,8 @@ export function StandbyScreen() {
           <Section title={`3. On standby this shift (${posts.length})`} testid="groups">
             {!posts.length && <p class="text-[15px] text-muted py-2">None logged yet. Click the map where people are (or press <b>Add people</b>).</p>}
             {posts.map((p) => (
-              <button key={p.id} class="w-full text-left py-3 flex items-start gap-3 active:bg-surface-low" data-testid="group-row" onClick={() => { show(p.lat, p.lon); if (canEdit) setDraft(toDraft(p)); }}>
+              <div key={p.id} class="flex items-start gap-1" data-testid="group-row">
+              <button class="flex-1 min-w-0 text-left py-3 flex items-start gap-3 active:bg-surface-low" onClick={() => { show(p.lat, p.lon); if (canEdit) setDraft(toDraft(p)); }}>
                 <span class={cx('w-10 h-10 rounded-full flex items-center justify-center shrink-0 text-white font-bold text-[15px]', p.kind === 'tractor' ? 'bg-[#C2410C]' : 'bg-[#1E3A8A]')}>{p.kind === 'tractor' ? <Tractor size={19} /> : p.people}</span>
                 <div class="flex-1 min-w-0">
                   <div class="text-[16px] font-semibold">{p.kind === 'tractor' ? 'Water tractor' : `${p.people} ${p.people === 1 ? 'person' : 'people'}`}{p.compartment ? ` · ${p.compartment}` : ''}<span class="text-muted font-normal">{p.block ? ` · ${p.block}` : ''}</span></div>
@@ -249,8 +252,9 @@ export function StandbyScreen() {
                       <span class="mt-[5px] w-2.5 h-2.5 rounded-full shrink-0" style={`background:${VERDICT[ck.verdict].c}`} /><span>{ck.headline}</span>
                     </div>); })()}
                 </div>
-                {canEdit && <Pencil size={17} class="text-muted mt-1 shrink-0" />}
               </button>
+              {canEdit && <button aria-label={`Remove ${postName(p)}`} title="Remove from the map" data-testid="post-delete" class="press mt-2 w-10 h-10 rounded-full flex items-center justify-center text-muted hover:text-fire-dark hover:bg-fire-bg shrink-0" onClick={() => removePost(p)}><Trash2 size={18} /></button>}
+              </div>
             ))}
           </Section>
 
@@ -306,6 +310,14 @@ function postIcon(p: StandbyPost, verdict?: Verdict, pending = false) {
   const n = Math.max(0, p.people || 0);
   return L.divIcon({ className: '', iconSize: [58, 34], iconAnchor: [29, 17],
     html: `<div data-post="crew" data-people="${n}" data-verdict="${verdict ?? ''}" style="height:34px;min-width:52px;padding:0 10px 0 8px;border-radius:17px;background:#1E3A8A;border:3px solid ${ring};box-shadow:0 2px 8px rgba(0,0,0,.45);display:inline-flex;align-items:center;justify-content:center;gap:5px;cursor:pointer;white-space:nowrap${glow}">${PERSON}<span style="font:800 16px/1 system-ui,sans-serif;color:#fff">${n}</span></div>` });
+}
+
+const postName = (p: StandbyPost) => (p.kind === 'tractor' ? 'water tractor' : `${p.people} ${p.people === 1 ? 'person' : 'people'}${p.compartment ? ` at ${p.compartment}` : ''}`);
+/** Take people (or the tractor) off the map in one go, with Undo in case it was the wrong one. */
+function removePost(p: StandbyPost) {
+  void endStandbyPost(p)
+    .then(() => toast(`Removed ${postName(p)}`, 'ok', { label: 'Undo', run: () => void restoreStandbyPost(p).catch((e) => toast((e as Error).message, 'err')) }))
+    .catch((e) => toast((e as Error).message, 'err'));
 }
 
 const newDraft = (kind: StandbyPost['kind'], lat: number, lon: number): Draft => ({ kind, lat, lon, people: kind === 'crew' ? 2 : 1, equipment: {}, leader: '', contact: '', note: '' });
@@ -513,6 +525,17 @@ function PostForm({ d, sh, check, wide, onChange, onClose, existing, onCompartme
     if (e.key === 'Escape') onClose();
     if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement) && !(e.target instanceof HTMLElement && e.target.closest('summary'))) { e.preventDefault(); void save(); }
   };
+  // Delete key (outside a text box) takes an existing entry off the map, wherever the focus is
+  useEffect(() => {
+    if (!existing) return;
+    const f = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (e.key !== 'Delete' || (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable))) return;
+      e.preventDefault(); removePost(existing); onClose();
+    };
+    window.addEventListener('keydown', f);
+    return () => window.removeEventListener('keydown', f);
+  }, [existing?.id]);
   const kit = Object.values(d.equipment).reduce((a, v) => a + (Number(v) || 0), 0);
   const input = 'mt-1 w-full h-11 px-4 rounded-xl border border-line bg-surface text-[16px]';
   return (
@@ -568,7 +591,7 @@ function PostForm({ d, sh, check, wide, onChange, onClose, existing, onCompartme
 
       <SheetFooter>
         <Button kind="primary" size="lg" class="flex-1" disabled={busy || (!tractor && d.people < 1)} testid="post-save" onClick={() => void save()}>Save</Button>
-        {existing && <Button kind="secondary" size="lg" testid="post-remove" onClick={() => void endStandbyPost(existing).then(() => { toast('Removed from the map'); onClose(); }).catch((e) => toast((e as Error).message, 'err'))}>Remove</Button>}
+        {existing && <Button kind="secondary" size="lg" class="!text-fire-dark" icon={<Trash2 size={18} />} testid="post-remove" onClick={() => { removePost(existing); onClose(); }}>Remove</Button>}
       </SheetFooter>
     </PanelSheet>
   );

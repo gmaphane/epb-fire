@@ -383,6 +383,7 @@ export function App() {
       {toast && (
         <div data-testid="toast" role="status" class={cx('fixed left-1/2 -translate-x-1/2 z-[3000] max-w-[88vw] rounded-pill px-5 py-3 text-[14px] font-medium shadow-l3 sheet-enter text-center pointer-events-none', toast.kind === 'err' ? 'bg-fire text-on-fire' : toast.kind === 'warn' ? 'bg-amber-bg text-amber' : 'bg-inverse text-surface')} style={{ bottom: 'calc(env(safe-area-inset-bottom, 0px) + 156px)' }}>
           {toast.text}
+          {toast.action && <button data-testid="toast-action" class="pointer-events-auto ml-3 font-bold underline underline-offset-2" onClick={() => { const a = toast.action!; setState({ toast: null }); a.run(); }}>{toast.action.label}</button>}
         </div>
       )}
       {updateReady && (

@@ -5,7 +5,8 @@ import { devices, expect, test, type Page } from '@playwright/test';
 import { DEMO_COMPARTMENTS, DEMO_ROADS } from '../../src/data/demoSeed';
 
 const SIZES = [
-  { name: 'desktop', use: { viewport: { width: 1440, height: 900 } } },
+  // the config's default device is a phone: the desktop run needs a real desktop browser (mouse, no touch)
+  { name: 'desktop', use: { ...(({ defaultBrowserType, ...d }) => d)(devices['Desktop Chrome']), viewport: { width: 1440, height: 900 } } },
   { name: 'phone', use: (({ defaultBrowserType, ...d }) => d)(devices['Pixel 7']) },
 ];
 
@@ -88,6 +89,28 @@ for (const size of SIZES) {
       await expect(page.getByTestId('standby-screen')).not.toContainText(/groups?/i);
       await page.screenshot({ path: `shots/standby-radio-${size.name}.png` });
       expect(errors).toEqual([]);
+    });
+
+    test('removing people is one click (bin, right-click on the pin, Delete key) and can be undone', async ({ page }) => {
+      await open(page);
+      const rows = page.getByTestId('group-row');
+      // the bin on a row, then Undo
+      await rows.first().getByTestId('post-delete').click();
+      await expect(rows).toHaveCount(1);
+      await expect(page.getByTestId('toast')).toContainText('Removed');
+      await page.getByTestId('toast-action').click();
+      await expect(rows).toHaveCount(2);
+      // right-click on a pin (with a mouse; on a phone the bin does it)
+      if (size.name === 'desktop') await page.locator('[data-post="crew"]').first().click({ button: 'right', force: true });
+      else await rows.first().getByTestId('post-delete').click();
+      await expect(rows).toHaveCount(1);
+      // open the last one and press Delete
+      await rows.first().click();
+      await expect(page.getByTestId('post-form')).toBeVisible();
+      await page.waitForTimeout(300); // a person doesn't press Delete in the same instant the form opens
+      await page.keyboard.press('Delete');
+      await expect(rows).toHaveCount(0);
+      await expect(page.getByTestId('post-form')).toHaveCount(0);
     });
 
     test('a poor spot says so and offers a better one; a click on a track places the group (no pop-up)', async ({ page }) => {

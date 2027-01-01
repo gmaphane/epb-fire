@@ -35,7 +35,7 @@ export interface AppState {
   standbyPosts: StandbyPost[];
   compartmentStatus: CompartmentStatus[];
   sync: SyncState | null;
-  toast: { text: string; kind: 'ok' | 'warn' | 'err'; id: number } | null;
+  toast: { text: string; kind: 'ok' | 'warn' | 'err'; id: number; action?: ToastAction } | null;
   theme: 'auto' | 'day' | 'night';
   basemap: 'street' | 'satellite';
   layers: Record<string, boolean>;
@@ -145,10 +145,12 @@ export async function hydrate() {
 }
 
 let toastId = 0;
-export function toast(text: string, kind: 'ok' | 'warn' | 'err' = 'ok') {
+export interface ToastAction { label: string; run: () => void }
+/** A short message at the bottom. With an action (e.g. Undo) it stays a little longer and has a button. */
+export function toast(text: string, kind: 'ok' | 'warn' | 'err' = 'ok', action?: ToastAction) {
   const id = ++toastId;
-  setState({ toast: { text, kind, id } });
+  setState({ toast: { text, kind, id, action } });
   setTimeout(() => {
     if (getState().toast?.id === id) setState({ toast: null });
-  }, 3500);
+  }, action ? 7000 : 3500);
 }
