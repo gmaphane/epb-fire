@@ -111,6 +111,20 @@ describe('is this a good spot? (checked while control places a group)', () => {
   it('the group being moved is not counted as covering its own spot', () => {
     expect(checkSpot(needs, [post('me', 6 * D)], { ...at(6 * D + D / 4), id: 'me' }).covers[0]).toMatchObject({ code: 'C1', alone: true });
   });
+  it('one compartment more elsewhere is a tip, not "could be better"; two more is', () => {
+    // four young compartments 0.8 km apart: the middle of X2 covers all four
+    const row = [0, 0.8, 1.6, 2.4].map((k, i) => box(`X${i + 1}`, 'Block X', k * D, 2025));
+    const nx = compartmentNeeds(row, [], '2026-27', 2027);
+    const three = checkSpot(nx, [], { lat: D / 4, lon: 0.25 * D, people: 2, equipment: { beater: 1 } });
+    expect(three.covers.map((c) => c.code)).toEqual(['X1', 'X2', 'X3']);
+    expect(three.verdict).toBe('good');
+    expect(three.better).toBeNull();
+    expect(three.notes[0]).toMatch(/^Tip: about \d+ m east, in the middle of X2, people would cover 4 young compartments \(adding X4\)/);
+    const two = checkSpot(nx, [], { lat: D / 4, lon: -0.5 * D, people: 2, equipment: { beater: 1 } });
+    expect(two.verdict).toBe('ok');
+    expect(two.better!.code).toBe('X2');
+    expect(two.headline).toMatch(/^Covers 2 young compartments \(X1, X2\)\. About 1\.\d km east, in the middle of X2/);
+  });
   it('notes one person and no equipment', () => {
     expect(checkSpot(needs, [], { lat: D / 4, lon: D / 4, people: 1, equipment: {} }).notes).toEqual(['Only 1 person: send at least 2 together.', 'No equipment recorded: ask what they have.']);
   });

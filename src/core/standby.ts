@@ -1,7 +1,7 @@
 // Standby deployment: which shift it is, where the groups are, which compartments need protecting, and whether the
 // groups cover them. Pure functions (no store, no DOM) so the advice can be tested.
 import { BURNT_SHARE, pct, type BurnStat } from './burnt';
-import { haversineM, pointInPolygon } from './geo';
+import { bearingDeg, haversineM, pointInPolygon } from './geo';
 import { nearestEdge, YOUNG_MAX_AGE } from './spread';
 import type { Compartment, CompartmentStatus, CrewPosition, Shift, StandbyPost } from './types';
 
@@ -242,31 +242,48 @@ export function checkSpot(needs: CompNeed[], others: StandbyPost[], spot: { lat:
   const bestN = best ? best.covers.length : 0;
   const list = (cs: string[]) => (cs.length > 3 ? `${cs.slice(0, 3).join(', ')} and ${cs.length - 3} more` : cs.join(', '));
   let verdict: Verdict, headline: string, better: SpotCheck['better'] = null;
+  const notes: string[] = [];
   if (!protect.length) {
     verdict = 'ok'; headline = 'No young bamboo needs protecting this season. Keep people where fires usually start.';
   } else if (fresh.length) {
-    const away = best && bestN > fresh.length && !best.covers.every((c) => fresh.some((f) => f.code === c));
+    // "could be better" only when moving clearly pays: at least 2 more young compartments, or half as many again.
+    // One more is a tip, not a warning (the best spot is a compartment's middle, which a real post rarely is).
+    const gain = best ? bestN - fresh.length : 0;
+    const away = !!best && gain > 0 && (gain >= 2 || bestN >= fresh.length * 1.5);
     verdict = away ? 'ok' : 'good';
     headline = `Covers ${list(fresh.map((c) => c.code))}: ${fresh.every((c) => c.alone) ? 'young bamboo nobody else covers' : 'nobody is closer'}.`;
-    if (away) { better = best; headline = `Covers ${list(fresh.map((c) => c.code))}. People near ${best!.code} would cover ${bestN} young compartments.`; }
+    if (best && gain > 0) {
+      const adds = best.covers.filter((c) => !fresh.some((f) => f.code === c));
+      const move = `${moveText(spot, best)}, in the middle of ${best.code}, people would cover ${bestN} young compartments${adds.length ? ` (adding ${list(adds)})` : ''}`;
+      if (away) { better = best; headline = `Covers ${fresh.length} young ${fresh.length === 1 ? 'compartment' : 'compartments'} (${list(fresh.map((c) => c.code))}). ${move.replace(/^./, (c) => c.toUpperCase())}.`; }
+      else notes.push(`Tip: ${move}.`);
+    }
   } else if (covers.length) {
     const has = covers.length === 1 ? 'already has people closer' : 'already have people closer';
     if (uncoveredElsewhere.length && best) {
       verdict = 'poor'; better = best;
-      headline = `${list(covers.map((c) => c.code))} ${has}. ${uncoveredElsewhere.length} young ${uncoveredElsewhere.length === 1 ? 'compartment has' : 'compartments have'} nobody: better near ${best.code}.`;
+      headline = `${list(covers.map((c) => c.code))} ${has}. ${uncoveredElsewhere.length} young ${uncoveredElsewhere.length === 1 ? 'compartment has' : 'compartments have'} nobody: better ${moveText(spot, best)}, in the middle of ${best.code}.`;
     } else {
       verdict = 'ok'; headline = `Extra cover: ${list(covers.map((c) => c.code))} ${has}. All young bamboo is covered.`;
     }
   } else {
     const here = needs.find((n) => distToComp(spot.lat, spot.lon, n.c) === 0);
     const why = here?.need === 'burnt' ? `${here.c.code} has already burnt and no` : 'No';
-    if (best) { verdict = 'poor'; better = best; headline = `${why} young bamboo within ${COVER_M / 1000} km. Better near ${best.code}.`; }
+    if (best) { verdict = 'poor'; better = best; headline = `${why} young bamboo within ${COVER_M / 1000} km. Better ${moveText(spot, best)}, in the middle of ${best.code}.`; }
     else { verdict = 'ok'; headline = `${why} young bamboo within ${COVER_M / 1000} km, but all young bamboo is already covered.`; }
   }
-  const notes: string[] = [];
   if (spot.people != null && spot.people < 2) notes.push('Only 1 person: send at least 2 together.');
   if (spot.equipment && !Object.values(spot.equipment).some((v) => Number(v) > 0)) notes.push('No equipment recorded: ask what they have.');
   return { verdict, covers, headline, better, notes };
+}
+
+const DIR8 = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+/** "about 600 m north-east" from a spot to a suggested spot (words that are easy to say on the radio). */
+function moveText(from: { lat: number; lon: number }, to: { lat: number; lon: number }) {
+  const m = haversineM(from.lat, from.lon, to.lat, to.lon);
+  const b = bearingDeg(from.lat, from.lon, to.lat, to.lon);
+  const dist = m < 1000 ? `${Math.max(100, Math.round(m / 100) * 100)} m` : `${(m / 1000).toFixed(1)} km`;
+  return `about ${dist} ${DIR8[Math.round((((b % 360) + 360) % 360) / 45) % 8]}`;
 }
 
 /** Compartments matching what control heard on the radio: "22", "C22", "c022", "block C 22", "DEMO-C06". */
