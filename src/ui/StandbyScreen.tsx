@@ -15,7 +15,7 @@ import type { BurntArea, Compartment, Shift, StandbyPost } from '../core/types';
 import { BurntImport } from './BurntImport';
 import { PanelSheet, SheetFooter, useWide } from './PanelSheet';
 import { Button, cx } from './kit';
-import { BURNT_STYLE, MapController } from './mapview';
+import { burntStyle, MapController } from './mapview';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 type ShiftKey = { date: string; shift: Shift };
@@ -263,8 +263,7 @@ export function StandbyScreen() {
               onShow={(a) => { const b = L.geoJSON(a.geojson as any).getBounds(); if (b.isValid()) ctl.current?.map.fitBounds(b, { padding: [40, 40], maxZoom: 15 }); }} />
           </Section>
 
-          <p class="lg:hidden text-[13px] text-muted leading-snug">Map: <b class="text-[#B91C1C]">red</b> = young bamboo not covered, <b class="text-[#15803D]">green</b> = covered, soft brown = mapped burnt area, grey = compartment counted as burnt, blue icons = people on standby (number = how many), orange = water tractor.</p>
-          <p class="text-[13px] text-faint leading-snug">
+                    <p class="text-[13px] text-faint leading-snug">
             People on standby cover young bamboo within {COVER_M / 1000} km (about 20 minutes on foot). Young bamboo = planted in the last 3 years.
             A compartment counts as burnt when half or more of it is burnt on the burnt-area maps; the land around it is the {AROUND_M} m outside its edge.
             To log people on standby, click the map where the field says they are and type the number of people. To mark a compartment burnt, use "burnt?" in that form.
@@ -411,17 +410,17 @@ const SmallBtn = ({ children, onClick, testid }: { children: any; onClick: () =>
   <button data-testid={testid} class="press h-9 px-4 rounded-pill bg-sc text-ink text-[14px] font-semibold" onClick={onClick}>{children}</button>
 );
 
+/** One quiet row: what the colours mean. People and tractor icons explain themselves (number = people). */
 function Legend() {
-  const row = (sw: string, t: string) => <div class="flex items-center gap-2"><span class="w-4 h-4 rounded-[4px] shrink-0" style={sw} />{t}</div>;
+  useStore((x) => x.theme); // redraw the burnt swatch when day/night changes
+  const b = burntStyle();
+  const sw = (style: string, t: string) => <span class="inline-flex items-center gap-1.5"><span class="w-3 h-3 rounded-[3px] shrink-0" style={style} />{t}</span>;
   return (
-    <div class="hidden lg:block absolute left-3 top-3 z-[400] bg-card/95 rounded-2xl shadow-l2 px-3.5 py-3 text-[13px] space-y-1.5" data-testid="standby-legend">
-      {row('background:rgba(239,68,68,.55);border:2px solid #B91C1C', 'Young bamboo, not covered')}
-      {row('background:rgba(34,197,94,.4);border:2px solid #15803D', 'Young bamboo, covered')}
-      {row(`background:${BURNT_STYLE.fillColor};opacity:${BURNT_STYLE.fillOpacity! + 0.25}`, 'Mapped burnt area')}
-      {row('background:rgba(75,85,99,.3);border:1px solid rgba(55,65,81,.5)', 'Compartment counted as burnt')}
-      {row('border:2px dashed #4B5563', 'Land around burnt')}
-      <div class="flex items-center gap-2"><span class="w-4 h-4 rounded-full bg-[#1E3A8A] border-2 border-white shadow shrink-0" />People on standby (number = how many)</div>
-      <div class="flex items-center gap-2"><span class="w-4 h-4 rounded-[4px] bg-[#C2410C] border-2 border-white shadow shrink-0" />Water tractor</div>
+    <div class="absolute left-3 bottom-[52px] lg:bottom-auto lg:top-3 z-[400] bg-card/90 backdrop-blur rounded-pill shadow-l2 px-3.5 h-9 flex items-center gap-3.5 text-[12.5px] text-ink whitespace-nowrap" data-testid="standby-legend">
+      <span class="text-muted">Young bamboo</span>
+      {sw('background:#EF4444', 'Needs cover')}
+      {sw('background:#22C55E', 'Covered')}
+      {sw(`background:${b.fillColor};opacity:${Math.min(1, (b.fillOpacity ?? 0.4) + 0.35)}`, 'Burnt')}
     </div>
   );
 }
@@ -439,7 +438,7 @@ function BurntMaps({ maps, builtin, hidden, season, canEdit, onImport, onShow }:
     const copy = !a.builtin && isBuiltinCopy(a, builtin);
     return (
       <div key={a.id} class={cx('py-2.5 flex items-center gap-3', (dim || off || copy) && 'opacity-60')} data-testid="burnt-row">
-        <span class="w-9 h-9 rounded-xl shrink-0" style={`background:${BURNT_STYLE.fillColor};opacity:${off ? 0.15 : 0.55}`} />
+        <span class="w-9 h-9 rounded-xl shrink-0" style={`background:${burntStyle().fillColor};opacity:${off ? 0.15 : 0.55}`} />
         <button class="flex-1 min-w-0 text-left" onClick={() => onShow(a)}>
           <div class="text-[15.5px] font-semibold truncate">
             {a.builtin && <span class="mr-1.5 align-[2px] inline-block px-1.5 py-[1px] rounded-md bg-sc text-[11px] font-bold uppercase tracking-wide text-muted" data-testid="builtin-badge">Built-in</span>}

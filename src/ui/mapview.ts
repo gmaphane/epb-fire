@@ -127,6 +127,10 @@ const OVERLAY_STYLE: Record<string, L.PathOptions> = {
 };
 /** This season's imported burnt-area maps: the same soft fill, a little stronger than the history layer. */
 export const BURNT_STYLE: L.PathOptions = { stroke: false, fillColor: '#3A2A22', fillOpacity: 0.38 };
+/** Night mode darkens the basemap: dark brown disappears there, so burnt ground is a soft light sand instead. */
+export const BURNT_NIGHT: L.PathOptions = { stroke: false, fillColor: '#E3BE94', fillOpacity: 0.34 };
+export const isNight = () => typeof document !== 'undefined' && document.documentElement.dataset.theme === 'night';
+export const burntStyle = (): L.PathOptions => (isNight() ? BURNT_NIGHT : BURNT_STYLE);
 
 /** Estate edge stretches: red = no mapped barrier in the 2 km outside; amber dashed = only unverified barriers. */
 export const EDGE_GAP_STYLE: Record<string, L.PathOptions & { label: string }> = {
@@ -306,6 +310,10 @@ export class MapController {
     // label visibility and collisions depend on zoom
     this.map.on('zoomend', () => { if (this.last) { this.renderAssets(this.last.s, this.last.o); this.renderCompLabels(this.last.s); this.renderCrews(this.last.s); } });
     this.map.attributionControl.setPrefix('');
+    // day/night switch: redraw the layers whose colours depend on it (burnt areas)
+    const mo = new MutationObserver(() => { if (this.last) this.renderOverlays(this.last.s); });
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    this.gone.signal.addEventListener('abort', () => mo.disconnect());
     this.fixPointer();
     this.map.on('popupopen popupclose tooltipopen zoomend viewreset', () => this.syncOverlayRotation());
     // "Record field check" buttons live in popup HTML: wire them when a popup opens
@@ -706,7 +714,7 @@ export class MapController {
     for (const l of s.mapLayers ?? []) {
       // the estate outline is drawn with the edge gaps; edge zones are analysis areas, not drawn
       if (!(on[l.layer] || (l.layer === 'estate_boundary' && on.edge_gap)) || l.layer === 'edge_zone') continue;
-      const st = l.layer === 'edge_gap' ? EDGE_GAP_STYLE[String(l.props?.status)] ?? EDGE_GAP_STYLE.gap : OVERLAY_STYLE[l.layer] ?? { color: '#F8FAFC', weight: 1.5 };
+      const st = l.layer === 'burnt_area' ? { ...burntStyle(), fillOpacity: (burntStyle().fillOpacity ?? 0.3) - 0.06 } : l.layer === 'edge_gap' ? EDGE_GAP_STYLE[String(l.props?.status)] ?? EDGE_GAP_STYLE.gap : OVERLAY_STYLE[l.layer] ?? { color: '#F8FAFC', weight: 1.5 };
       const rows = Object.entries(l.props ?? {}).filter(([k]) => k !== 'source').slice(0, 8).map(([k, v]) => fmtProp(k, v)).join('');
       if (CASED.has(l.layer)) L.geoJSON(l.geojson as any, { style: { color: CASING, weight: (st.weight ?? 2) + 2.5, opacity: 0.55 }, interactive: false } as any).addTo(this.g.overlayLine);
       L.geoJSON(l.geojson as any, { style: st })
@@ -719,7 +727,7 @@ export class MapController {
       for (const a of s.burntAreas ?? []) {
         if (a.deleted_at || a.season !== season) continue;
         const when = a.burnt_on ? new Date(`${a.burnt_on}T12:00:00Z`).toLocaleDateString([], { day: 'numeric', month: 'short' }) : '';
-        L.geoJSON(a.geojson as any, { style: BURNT_STYLE } as any)
+        L.geoJSON(a.geojson as any, { style: burntStyle() } as any)
           .bindTooltip(esc(`Burnt${when ? ` (${when})` : ''} · ${a.name} · ${a.area_ha} ha in this map`), { sticky: true })
           .addTo(this.g.overlayPoly);
       }
