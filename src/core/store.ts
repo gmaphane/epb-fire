@@ -55,7 +55,7 @@ const initial: AppState = {
   sync: null,
   toast: null,
   theme: 'auto',
-  basemap: 'satellite',
+  basemap: 'street',
   layers: {
     compartments: true, roads: true, firebreak: true, water: true, camp: true, crews: true,
     hazards: true, // always on (not a toggle)
@@ -133,7 +133,8 @@ export async function hydrate() {
   await Promise.all(tables.map(load));
   const me = (await metaGet<Me>('me')) ?? null;
   const theme = ((await metaGet<AppState['theme']>('theme')) ?? 'auto') as AppState['theme'];
-  const basemap = ((await metaGet<AppState['basemap']>('basemap')) ?? 'satellite') as AppState['basemap'];
+  // every start opens on the street map (burnt areas and overlays read best on it); satellite is one tap away
+  const basemap: AppState['basemap'] = 'street';
   const saved = (await metaGet<Record<string, boolean>>('layers')) ?? {};
   // Jan 2027: old fire alerts start hidden (turn them on in Layers when needed); the old standby-post markers are
   // gone (standby is logged on the Standby page now). Applied once to layer choices saved before that.

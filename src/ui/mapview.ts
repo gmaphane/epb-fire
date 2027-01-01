@@ -857,11 +857,15 @@ export class MapController {
       if (!open && !sel && !s.layers.closed_fires) continue;
       const col = incidentColor(i.status);
       const sub = i.status === 'reported' ? 'Unverified' : open ? `Active · ${STATUS_LABEL[i.status]}` : STATUS_LABEL[i.status];
-      const icon = open
+      // the label (code and status) only for the fire that is opened: on a phone it would hide the wind/spread
+      // drawing around the fire. Other fires are a small flame marker (name on hover on a desktop).
+      const icon = open && sel
         ? callout(`<span class="callout-ico sq ${i.status !== 'reported' ? 'pulse' : ''}" style="background:${col}">${SVG(PATHS.flame, 18)}</span><span style="display:flex;flex-direction:column;padding-right:4px"><span style="font-weight:700;font-size:13px">${esc(i.code ?? i.label)} <span style="display:inline-block;width:6px;height:6px;border-radius:9999px;background:${col}"></span></span><span class="sub" style="color:${i.status === 'reported' ? '#B91C1C' : col}">${esc(sub)}</span></span>`, col, true)
+        : open ? pin(col, ICON.flame, 30, i.status !== 'reported' ? 'pulse fire-pin' : 'fire-pin')
         : pin(col, ICON.flame, 24);
       const m = L.marker([i.lat, i.lon], { icon, zIndexOffset: sel ? 900 : open ? 500 : 0, opacity: open ? 1 : 0.6 });
       if (sel) setTimeout(() => (m.getElement()?.querySelector('.callout-body') as HTMLElement | null)?.style.setProperty('outline', '2px solid #2B2D42'));
+      if (!sel) m.bindTooltip(esc(`${i.code ?? i.label} · ${sub}`), { direction: 'top', offset: [0, -16] });
       m.on('click', () => o.onIncident?.(i.id));
       m.addTo(this.g.incidents);
     }

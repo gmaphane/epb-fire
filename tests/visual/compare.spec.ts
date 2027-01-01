@@ -39,7 +39,7 @@ test('visual states', async () => {
   await page.goto('/#/incidents'); await page.waitForTimeout(800); await shot('incidents');
   // map with fire selected
   await page.goto('/#/map'); await page.waitForTimeout(1200);
-  await page.locator('.callout-body.big').first().click({ force: true, timeout: 5000 });
+  await page.locator('.fire-pin').first().click({ force: true, timeout: 5000 });
   await page.waitForTimeout(500); await shot('map');
   // navigate to fire 1
   const id = await page.evaluate(() => (window as any).__lastIncident);
