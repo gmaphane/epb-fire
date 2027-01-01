@@ -41,6 +41,7 @@ const LAYERS: { k: string; label: string; swatch: string }[] = [
   { k: 'firebreak', label: 'Firebreaks', swatch: 'dash:#F8FAFC' },
   { k: 'risk_rating', label: 'Fire risk rating', swatch: 'dot:#D90429' },
   { k: 'dryness', label: 'Fuel dryness (satellite)', swatch: 'dot:#FB923C' },
+  { k: 'burnt_area', label: 'Burnt areas', swatch: 'dot:#7A6A60' },
   { k: 'edge_gap', label: 'Estate edge gaps', swatch: 'line:#EF233C' },
   { k: 'plantain_farm', label: 'Plantain farms', swatch: 'dot:#84CC16' },
   { k: 'water', label: 'Water points', swatch: 'dot:#2563EB' },
@@ -119,7 +120,7 @@ export function MapScreen() {
   const ctl = useRef<MapController | null>(null);
   const s = useStore((x) => ({
     incidents: x.incidents, assets: x.assets, compartments: x.compartments, roads: x.roads, detections: x.detections, hazards: x.hazards,
-    perimeters: x.perimeters, mapLayers: x.mapLayers, layers: x.layers, crewPositions: x.crewPositions, crews: x.crews, me: x.me,
+    perimeters: x.perimeters, mapLayers: x.mapLayers, burntAreas: x.burntAreas, layers: x.layers, crewPositions: x.crewPositions, crews: x.crews, me: x.me,
     mapFull: x.mapFull, presence: x.presence, readiness: x.readiness, fireDanger: x.fireDanger, basemap: x.basemap, mapFocus: x.mapFocus, fuelDryness: x.fuelDryness, feedStatus: x.feedStatus, riskConfig: x.riskConfig,
   }));
   const g = useGpsFix();
@@ -165,7 +166,7 @@ export function MapScreen() {
   useEffect(() => {
     // the controller only rebuilds the layer groups whose data changed
     ctl.current?.render(s, { selectedId: sel, ...handlers });
-  }, [s.incidents, s.assets, s.compartments, s.roads, s.detections, s.hazards, s.perimeters, s.mapLayers, s.layers, s.crewPositions, s.crews, s.me, s.fuelDryness, s.fireDanger, s.feedStatus, s.riskConfig, sel]);
+  }, [s.incidents, s.assets, s.compartments, s.roads, s.detections, s.hazards, s.perimeters, s.mapLayers, s.burntAreas, s.layers, s.crewPositions, s.crews, s.me, s.fuelDryness, s.fireDanger, s.feedStatus, s.riskConfig, sel]);
   useEffect(() => {
     ctl.current?.setMe(g.fix);
     if (g.fix && !followed.current && !s.mapFocus) {

@@ -396,6 +396,29 @@ export interface CompartmentStatus extends Local {
   updated_at?: string;
 }
 
+/**
+ * A burnt-area map imported by control: burn scars mapped from satellite images or in the field, made in GIS and
+ * imported as a file. All shapes of one import are one MultiPolygon. Removing an import sets deleted_at.
+ */
+export type BurntSource = 'satellite' | 'field' | 'other';
+export interface BurntArea extends Local {
+  id: string;
+  name: string;
+  season: string; // "2026-27": the fire season it counts for
+  source: BurntSource;
+  burnt_on: string | null; // YYYY-MM-DD: the image date or when it burnt (latest, if a range)
+  geojson: GeoJSON.MultiPolygon;
+  area_ha: number;
+  parts: number;
+  file_name: string;
+  note: string;
+  imported_by: string;
+  imported_by_name: string;
+  deleted_at: string | null;
+  client_updated_at: string;
+  updated_at?: string;
+}
+
 /** Tables replicated between device and server. */
 export const TABLES = [
   'incidents',
@@ -419,6 +442,7 @@ export const TABLES = [
   'risk_config',
   'standby_posts',
   'compartment_status',
+  'burnt_areas',
 ] as const;
 export type TableName = (typeof TABLES)[number];
 
@@ -436,6 +460,7 @@ export const WRITABLE: TableName[] = [
   'barrier_checks',
   'standby_posts',
   'compartment_status',
+  'burnt_areas',
 ];
 /** Insert-only tables: replays must never overwrite. */
 export const APPEND_ONLY: TableName[] = ['incident_events', 'barrier_checks'];

@@ -6,6 +6,7 @@ import type { Compartment, FuelDryness, GpsFix, Incident, Vertex } from '../core
 import { drynessStale, type DrynessClass } from '../../supabase/functions/_shared/dryness';
 import { rateCompartment, riskParams, type Driver, type Rating, type RiskResult } from '../core/compartmentRisk';
 import { STATUS_LABEL, can } from '../core/flow';
+import { seasonOf } from '../core/standby';
 
 /**
  * Compartment risk strokes, tuned to read on muted satellite imagery:
@@ -115,7 +116,8 @@ const overlaps = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 &
 
 const OVERLAY_STYLE: Record<string, L.PathOptions> = {
   high_risk_zone: { color: '#EF233C', weight: 1.5, dashArray: '6 4', fillColor: '#EF233C', fillOpacity: 0.06 },
-  burnt_area: { color: '#1E293B', weight: 1, fillColor: '#2B2D42', fillOpacity: 0.4 },
+  // mapped burnt areas: a soft ash fill and no outline, so compartments, roads and crews stay readable on top
+  burnt_area: { stroke: false, fillColor: '#3A2A22', fillOpacity: 0.3 },
   camera_coverage: { color: '#F8FAFC', weight: 1.2, dashArray: '2 6', fillColor: '#F8FAFC', fillOpacity: 0.05 },
   firebreak: { color: '#F8FAFC', weight: 2, dashArray: '5 5', opacity: 0.95 },
   standby_route: { color: '#F8FAFC', weight: 2, dashArray: '1 6', lineCap: 'round', opacity: 0.9 },
@@ -123,6 +125,9 @@ const OVERLAY_STYLE: Record<string, L.PathOptions> = {
   plantain_farm: { color: '#65A30D', weight: 1, fillColor: '#84CC16', fillOpacity: 0.3 },
   estate_boundary: { color: '#F8FAFC', weight: 1.5, opacity: 0.7, fill: false, interactive: false },
 };
+/** This season's imported burnt-area maps: the same soft fill, a little stronger than the history layer. */
+export const BURNT_STYLE: L.PathOptions = { stroke: false, fillColor: '#3A2A22', fillOpacity: 0.38 };
+
 /** Estate edge stretches: red = no mapped barrier in the 2 km outside; amber dashed = only unverified barriers. */
 export const EDGE_GAP_STYLE: Record<string, L.PathOptions & { label: string }> = {
   gap: { color: '#EF233C', weight: 5, opacity: 0.95, lineCap: 'butt', label: 'No mapped barrier' },
@@ -268,7 +273,7 @@ const CREW_STYLE: Record<string, { c: string; label: string; p: string }> = {
 export interface RouteLine { coords: [number, number][]; primary?: boolean }
 
 /** The slices of app state the map draws. */
-export type MapData = Pick<AppState, 'incidents' | 'assets' | 'compartments' | 'roads' | 'detections' | 'hazards' | 'perimeters' | 'mapLayers' | 'layers' | 'crewPositions' | 'crews' | 'me'> & Partial<Pick<AppState, 'fuelDryness' | 'fireDanger' | 'feedStatus' | 'riskConfig'>>;
+export type MapData = Pick<AppState, 'incidents' | 'assets' | 'compartments' | 'roads' | 'detections' | 'hazards' | 'perimeters' | 'mapLayers' | 'layers' | 'crewPositions' | 'crews' | 'me'> & Partial<Pick<AppState, 'fuelDryness' | 'fireDanger' | 'feedStatus' | 'riskConfig' | 'burntAreas'>>;
 
 export interface RenderOpts {
   selectedId?: string | null;
@@ -663,7 +668,7 @@ export class MapController {
     const po = this.last?.o;
     this.last = { s, o };
     const ch = (...keys: (keyof MapData)[]) => !p || keys.some((k) => p[k] !== s[k]);
-    if (ch('mapLayers', 'layers', 'me')) this.renderOverlays(s);
+    if (ch('mapLayers', 'layers', 'me', 'burntAreas')) this.renderOverlays(s);
     if (ch('compartments', 'layers', 'fuelDryness')) { this.renderCompartments(s); this.renderCompLabels(s); }
     if (ch('fuelDryness', 'compartments', 'mapLayers', 'layers')) this.renderDryness(s);
     if (ch('fuelDryness', 'compartments', 'detections', 'fireDanger', 'feedStatus', 'riskConfig', 'layers')) this.renderRisk(s);
@@ -690,6 +695,16 @@ export class MapController {
         .bindTooltip(esc(l.name + (l.props?.area_ha != null ? ` · ${l.props.area_ha} ha` : '')), { sticky: true })
         .bindPopup(`<b>${esc(l.name)}</b><table style="margin-top:4px;font-size:12px">${rows}</table>${BARRIER_LAYERS.has(l.layer) ? checkButton(s, { id: l.id, name: l.name, kind: l.layer }) : ''}`)
         .addTo(POLY_LAYERS.includes(l.layer) ? this.g.overlayPoly : this.g.overlayLine);
+    }
+    if (on.burnt_area) {
+      const season = seasonOf();
+      for (const a of s.burntAreas ?? []) {
+        if (a.deleted_at || a.season !== season) continue;
+        const when = a.burnt_on ? new Date(`${a.burnt_on}T12:00:00Z`).toLocaleDateString([], { day: 'numeric', month: 'short' }) : '';
+        L.geoJSON(a.geojson as any, { style: BURNT_STYLE } as any)
+          .bindTooltip(esc(`Burnt${when ? ` (${when})` : ''} · ${a.name} · ${a.area_ha} ha in this map`), { sticky: true })
+          .addTo(this.g.overlayPoly);
+      }
     }
   }
 

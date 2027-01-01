@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import L from 'leaflet';
-import { ChevronLeft, ChevronRight, CircleCheck, Copy, MapPin, Minus, Moon, Pencil, Phone, Plus, Sun, Tractor, TriangleAlert, Users, X } from 'lucide-preact';
-import { copyShift, endStandbyPost, saveStandbyPost, setCompartmentStatus, locate } from '../core/actions';
+import { ChevronLeft, ChevronRight, CircleCheck, Copy, FileUp, MapPin, Minus, Moon, Pencil, Phone, Plus, Sun, Tractor, Trash2, TriangleAlert, Users, X } from 'lucide-preact';
+import { copyShift, endStandbyPost, removeBurntArea, saveStandbyPost, setCompartmentStatus, locate } from '../core/actions';
+import { AROUND_M, burnStats, pct, scarsOf } from '../core/burnt';
 import { can } from '../core/flow';
 import { fmtNear, nearestCompartment } from '../core/place';
 import {
@@ -9,9 +10,10 @@ import {
   type Advice, type CompNeed,
 } from '../core/standby';
 import { toast, useStore } from '../core/store';
-import type { Shift, StandbyPost } from '../core/types';
+import type { BurntArea, Shift, StandbyPost } from '../core/types';
+import { BurntImport } from './BurntImport';
 import { Button, cx } from './kit';
-import { MapController } from './mapview';
+import { BURNT_STYLE, MapController } from './mapview';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 type ShiftKey = { date: string; shift: Shift };
@@ -25,7 +27,7 @@ export function StandbyScreen() {
   const s = useStore((x) => ({
     compartments: x.compartments, standbyPosts: x.standbyPosts, compartmentStatus: x.compartmentStatus, incidents: x.incidents, me: x.me,
     assets: x.assets, roads: x.roads, detections: x.detections, hazards: x.hazards, perimeters: x.perimeters, mapLayers: x.mapLayers,
-    layers: x.layers, crewPositions: x.crewPositions, crews: x.crews, basemap: x.basemap,
+    layers: x.layers, crewPositions: x.crewPositions, crews: x.crews, basemap: x.basemap, burntAreas: x.burntAreas,
   }));
   const canEdit = can(s.me?.role, 'dispatch');
   const [sh, setSh] = useState<ShiftKey>(() => currentShift());
@@ -36,17 +38,22 @@ export function StandbyScreen() {
   const prevKey = previousShift(sh);
   const prevPosts = useMemo(() => postsFor(s.standbyPosts, prevKey), [s.standbyPosts, prevKey.date, prevKey.shift]);
   const blocks = useMemo(() => [...new Set(s.compartments.map((c) => c.block).filter(Boolean))].sort(), [s.compartments]);
-  const needs = useMemo(() => compartmentNeeds(s.compartments, s.compartmentStatus, season), [s.compartments, s.compartmentStatus, season]);
+  // what the imported burnt-area maps (and closed walked fire edges) show for each compartment this season
+  const burn = useMemo(() => burnStats(s.compartments, scarsOf(s.burntAreas, season, s.perimeters)), [s.compartments, s.burntAreas, s.perimeters, season]);
+  const needs = useMemo(() => compartmentNeeds(s.compartments, s.compartmentStatus, season, undefined, burn), [s.compartments, s.compartmentStatus, season, burn]);
+  const maps = useMemo(() => s.burntAreas.filter((a) => !a.deleted_at).sort((a, b) => (b.burnt_on ?? '').localeCompare(a.burnt_on ?? '') || b.client_updated_at.localeCompare(a.client_updated_at)), [s.burntAreas]);
   const adv = useMemo(() => advise(needs, posts, blocks), [needs, posts, blocks]);
 
   const [placing, setPlacing] = useState<null | { kind: StandbyPost['kind']; id?: string }>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [comp, setComp] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [preview, setPreview] = useState<GeoJSON.MultiPolygon | null>(null);
 
   // ---------------------------------------------------------------- map
   const el = useRef<HTMLDivElement>(null);
   const ctl = useRef<MapController | null>(null);
-  const layers = useMemo(() => ({ ...s.layers, risk_rating: false, dryness: false, crews: true, detections: false, compartments: true }), [s.layers]);
+  const layers = useMemo(() => ({ ...s.layers, risk_rating: false, dryness: false, crews: true, detections: false, compartments: true, burnt_area: true }), [s.layers]);
   useEffect(() => {
     const c = new MapController(el.current!);
     ctl.current = c;
@@ -69,7 +76,7 @@ export function StandbyScreen() {
   const onCompartment = useMemo(() => (code: string) => compClick.current(code), []);
   useEffect(() => {
     ctl.current?.render({ ...s, incidents: s.incidents.filter((i) => !i.deleted_at), layers, fuelDryness: [], fireDanger: [], feedStatus: [], riskConfig: [] } as any, { onCompartment });
-  }, [s.compartments, s.incidents, s.assets, s.roads, s.mapLayers, s.crewPositions, layers]);
+  }, [s.compartments, s.incidents, s.assets, s.roads, s.mapLayers, s.crewPositions, s.burntAreas, s.perimeters, layers]);
   // placing a group: the next map click says where
   useEffect(() => {
     const c = ctl.current;
@@ -101,10 +108,18 @@ export function StandbyScreen() {
       m.on('click', () => { if (canEdit) setDraft(toDraft(p)); });
       m.addTo(g);
     }
+    // the map being imported: a warm fill, no outline, so it can be checked against the compartments before importing
+    if (preview) L.geoJSON(preview as any, { style: { stroke: false, fillColor: '#EA580C', fillOpacity: 0.45 }, interactive: false } as any).addTo(g);
     if (canEdit) for (const sg of adv.suggest) {
       L.marker([sg.lat, sg.lon], { zIndexOffset: 1400, interactive: false, icon: L.divIcon({ className: '', iconSize: [0, 0], html: `<div class="anc" style="position:absolute;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center"><div style="background:#fff;color:#B91C1C;border:2px dashed #B91C1C;font:700 12px/1.1 system-ui,sans-serif;padding:4px 8px;border-radius:10px;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.25)">Put a group here</div><div style="width:2px;height:10px;background:#B91C1C"></div><div style="width:12px;height:12px;border-radius:50%;background:#B91C1C;border:2px solid #fff"></div></div>` }) }).addTo(g);
     }
-  }, [needs, posts, adv, canEdit]);
+  }, [needs, posts, adv, canEdit, preview]);
+  // show the whole map being imported (once per file)
+  useEffect(() => {
+    if (!preview || !ctl.current) return;
+    const b = L.geoJSON(preview as any).getBounds();
+    if (b.isValid()) ctl.current.map.fitBounds(b, { padding: [40, 40], maxZoom: 15 });
+  }, [preview && preview.coordinates.length, preview?.coordinates[0]?.[0]?.[0]?.[0]]);
 
   const show = (lat: number, lon: number, z = 15) => ctl.current?.glide(lat, lon, z);
   const startPlace = (kind: StandbyPost['kind'], id?: string) => { setComp(null); setDraft(null); setPlacing({ kind, id }); };
@@ -186,15 +201,22 @@ export function StandbyScreen() {
             ))}
           </Section>
 
-          <p class="lg:hidden text-[13px] text-muted leading-snug">Map: <b class="text-[#B91C1C]">red</b> = young bamboo not covered, <b class="text-[#15803D]">green</b> = covered, <b>dark</b> = burnt, blue circles = standby groups (number = people), orange = water tractor.</p>
+          <Section title={`4. Burnt-area maps (${season})`} testid="burnt-maps">
+            <BurntMaps maps={maps} season={season} canEdit={canEdit} onImport={() => { setComp(null); setDraft(null); setImporting(true); }}
+              onShow={(a) => { const b = L.geoJSON(a.geojson as any).getBounds(); if (b.isValid()) ctl.current?.map.fitBounds(b, { padding: [40, 40], maxZoom: 15 }); }} />
+          </Section>
+
+          <p class="lg:hidden text-[13px] text-muted leading-snug">Map: <b class="text-[#B91C1C]">red</b> = young bamboo not covered, <b class="text-[#15803D]">green</b> = covered, soft brown = mapped burnt area, grey = compartment counted as burnt, blue circles = standby groups (number = people), orange = water tractor.</p>
           <p class="text-[13px] text-faint leading-snug">
             A group covers young bamboo within {COVER_M / 1000} km (about 20 minutes on foot). Young bamboo = planted in the last 3 years.
-            Click a compartment on the map to mark it burnt this season, or that the land around it has burnt.
+            A compartment counts as burnt when half or more of it is burnt on the burnt-area maps; the land around it is the {AROUND_M} m outside its edge.
+            Click a compartment on the map to see this, or to mark it yourself.
           </p>
         </div>
       </aside>
 
       {draft && <PostForm d={draft} sh={sh} onClose={() => setDraft(null)} onMove={() => { setPlacing({ kind: draft.kind, id: draft.id }); setDraft(null); }} existing={posts.find((p) => p.id === draft.id)} />}
+      {importing && <BurntImport onClose={() => setImporting(false)} onPreview={setPreview} />}
       {comp && <CompartmentStatusSheet code={comp} needs={needs} season={season} canEdit={canEdit} onClose={() => setComp(null)} onAddHere={(lat, lon) => addAt(lat, lon)} />}
     </div>
   );
@@ -204,7 +226,8 @@ const nextShift = (s: ShiftKey): ShiftKey => (s.shift === 'day' ? { date: s.date
 const toDraft = (p: StandbyPost): Draft => ({ id: p.id, kind: p.kind, lat: p.lat, lon: p.lon, people: p.people, equipment: { ...(p.equipment ?? {}) }, leader: p.leader, contact: p.contact, note: p.note });
 
 function needStyle(n: CompNeed, covered: boolean): L.PathOptions | null {
-  if (n.need === 'burnt') return { color: '#1F2937', weight: 1.5, fillColor: '#111827', fillOpacity: 0.55 };
+  // burnt: a light grey veil and a fine line, so the soft burnt-area shapes underneath stay visible
+  if (n.need === 'burnt') return { color: '#374151', weight: 1, opacity: 0.5, fillColor: '#4B5563', fillOpacity: 0.18 };
   if (n.need === 'protect') return covered
     ? { color: '#15803D', weight: 2.5, fillColor: '#22C55E', fillOpacity: 0.35 }
     : { color: '#B91C1C', weight: 3, fillColor: '#EF4444', fillOpacity: n.urgent ? 0.5 : 0.3 };
@@ -289,11 +312,54 @@ function Legend() {
     <div class="hidden lg:block absolute left-3 top-3 z-[400] bg-card/95 rounded-2xl shadow-l2 px-3.5 py-3 text-[13px] space-y-1.5" data-testid="standby-legend">
       {row('background:rgba(239,68,68,.55);border:2px solid #B91C1C', 'Young bamboo, not covered')}
       {row('background:rgba(34,197,94,.4);border:2px solid #15803D', 'Young bamboo, covered')}
-      {row('background:rgba(17,24,39,.6)', 'Burnt this season')}
+      {row(`background:${BURNT_STYLE.fillColor};opacity:${BURNT_STYLE.fillOpacity! + 0.25}`, 'Mapped burnt area')}
+      {row('background:rgba(75,85,99,.3);border:1px solid rgba(55,65,81,.5)', 'Compartment counted as burnt')}
       {row('border:2px dashed #4B5563', 'Land around burnt')}
       <div class="flex items-center gap-2"><span class="w-4 h-4 rounded-full bg-[#1E3A8A] border-2 border-white shadow shrink-0" />Standby group (number = people)</div>
       <div class="flex items-center gap-2"><span class="w-4 h-4 rounded-[4px] bg-[#C2410C] border-2 border-white shadow shrink-0" />Water tractor</div>
     </div>
+  );
+}
+
+// ---------------------------------------------------------------- burnt-area maps
+
+const SOURCE_LABEL: Record<BurntArea['source'], string> = { satellite: 'satellite', field: 'field mapping', other: 'other' };
+const fmtDay = (d: string | null) => (d ? new Date(`${d}T12:00:00Z`).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }) : 'no date');
+
+function BurntMaps({ maps, season, canEdit, onImport, onShow }: { maps: BurntArea[]; season: string; canEdit: boolean; onImport: () => void; onShow: (a: BurntArea) => void }) {
+  const [older, setOlder] = useState(false);
+  const now = maps.filter((a) => a.season === season), past = maps.filter((a) => a.season !== season);
+  const row = (a: BurntArea, dim = false) => (
+    <div key={a.id} class={cx('py-2.5 flex items-center gap-3', dim && 'opacity-70')} data-testid="burnt-row">
+      <span class="w-9 h-9 rounded-xl shrink-0" style={`background:${BURNT_STYLE.fillColor};opacity:.55`} />
+      <button class="flex-1 min-w-0 text-left" onClick={() => onShow(a)}>
+        <div class="text-[15.5px] font-semibold truncate">{a.name || a.file_name}</div>
+        <div class="text-[13.5px] text-muted">{fmtDay(a.burnt_on)} · {a.area_ha} ha · {SOURCE_LABEL[a.source]}{dim ? ` · ${a.season}` : ''}</div>
+      </button>
+      {canEdit && (
+        <button aria-label={`Remove ${a.name}`} class="press w-10 h-10 rounded-full flex items-center justify-center text-muted hover:text-fire" data-testid="burnt-remove"
+          onClick={() => { if (confirm(`Remove the burnt-area map "${a.name || a.file_name}"? It disappears from every phone.`)) void removeBurntArea(a).then(() => toast('Map removed')).catch((e) => toast((e as Error).message, 'err')); }}>
+          <Trash2 size={17} />
+        </button>
+      )}
+    </div>
+  );
+  return (
+    <>
+      {!now.length && <p class="text-[15px] text-muted py-2">No burnt-area map for this season yet.{canEdit ? ' Import the latest burn-scar map from GIS.' : ''}</p>}
+      {now.map((a) => row(a))}
+      {past.length > 0 && (
+        <div class="py-2">
+          <button class="text-[14px] text-cobalt font-semibold" onClick={() => setOlder(!older)}>{older ? 'Hide' : 'Show'} earlier seasons ({past.length})</button>
+          {older && <div class="divide-y divide-line">{past.map((a) => row(a, true))}</div>}
+        </div>
+      )}
+      {canEdit && (
+        <div class="pt-3 pb-1">
+          <Button kind="secondary" full icon={<FileUp size={18} />} testid="burnt-import-open" onClick={onImport}>Import a burnt-area map</Button>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -406,7 +472,15 @@ function CompartmentStatusSheet({ code, needs, season, canEdit, onClose, onAddHe
           </div>
           <button aria-label="Close" class="press w-10 h-10 rounded-full flex items-center justify-center text-muted" onClick={onClose}><X size={20} /></button>
         </div>
-        {fires.length > 0 && !n.burntInside && (
+        {n.burn && (
+          <div class="mt-3 rounded-xl bg-surface-low px-3.5 py-2.5 text-[14px]" data-testid="map-burn">
+            <div><b>Burnt-area maps:</b> {pct(n.burn.inside)} of the compartment burnt, {pct(n.burn.around)} of the land within {AROUND_M} m around it.</div>
+            <div class="text-[13px] text-muted mt-0.5">
+              {n.burn.names.join(', ')} · {n.source === 'control' ? 'Your own mark below is newer, so it is used.' : 'Used for the advice. Tick below if it is wrong.'}
+            </div>
+          </div>
+        )}
+        {fires.length > 0 && !n.burntInside && !n.burn && (
           <div class="mt-3 rounded-xl bg-amber-bg text-amber px-3.5 py-2.5 text-[14px]" data-testid="fire-hint">
             {fires.length === 1 ? 'A fire was' : `${fires.length} fires were`} recorded here this season ({fires.map((f) => f.code ?? f.label).join(', ')}). Did it burn?
           </div>

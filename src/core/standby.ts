@@ -1,5 +1,6 @@
 // Standby deployment: which shift it is, where the groups are, which compartments need protecting, and whether the
 // groups cover them. Pure functions (no store, no DOM) so the advice can be tested.
+import { BURNT_SHARE, pct, type BurnStat } from './burnt';
 import { haversineM, pointInPolygon } from './geo';
 import { nearestEdge, YOUNG_MAX_AGE } from './spread';
 import type { Compartment, CompartmentStatus, CrewPosition, Shift, StandbyPost } from './types';
@@ -60,6 +61,10 @@ export interface CompNeed {
   /** protect + land around not burnt = fire can still come in: the most important to cover */
   urgent: boolean;
   why: string;
+  /** who decided burnt / not burnt: control's own mark, the burnt-area maps, or nothing known */
+  source: 'control' | 'map' | null;
+  /** what the burnt-area maps show (null = no burnt shape near it) */
+  burn: BurnStat | null;
 }
 
 const yopOf = (c: Compartment) => { const v = Number(c.props?.yop_youngest); return Number.isFinite(v) && v > 0 ? v : null; };
@@ -68,19 +73,26 @@ const yopOf = (c: Compartment) => { const v = Number(c.props?.yop_youngest); ret
  * Young bamboo (planted within YOUNG_MAX_AGE years) that has not burnt this season needs protecting. If the land
  * around it has burnt, fire is less likely to reach it (less fuel outside), so it is less urgent.
  * A compartment that already burnt needs no standby.
+ *
+ * Burnt or not comes from control's own mark or from the imported burnt-area maps (half or more burnt), whichever is
+ * newer: control can correct a map, and a newer map replaces an older mark.
  */
-export function compartmentNeeds(comps: Compartment[], statuses: CompartmentStatus[], season: string, year = new Date().getUTCFullYear()): CompNeed[] {
+export function compartmentNeeds(comps: Compartment[], statuses: CompartmentStatus[], season: string, year = new Date().getUTCFullYear(), burn?: Map<string, BurnStat>): CompNeed[] {
   const st = new Map(statuses.filter((s) => s.season === season).map((s) => [s.compartment, s]));
   return comps.filter((c) => c.geojson).map((c) => {
-    const s = st.get(c.code), yop = yopOf(c);
+    const s = st.get(c.code), yop = yopOf(c), b = burn?.get(c.code) ?? null;
     const young = yop != null && year - yop <= YOUNG_MAX_AGE;
-    const burntInside = !!s?.burnt_inside, burntOutside = !!s?.burnt_outside;
+    const useMark = !!s && (!b || Date.parse(s.client_updated_at) >= b.at);
+    const source: CompNeed['source'] = useMark ? 'control' : b ? 'map' : null;
+    const burntInside = useMark ? !!s!.burnt_inside : !!b && b.inside >= BURNT_SHARE;
+    const burntOutside = useMark ? !!s!.burnt_outside : !!b && b.around >= BURNT_SHARE;
     const need: Need = burntInside ? 'burnt' : young ? 'protect' : 'normal';
     const urgent = need === 'protect' && !burntOutside;
-    const why = burntInside ? 'burnt this season' : young
+    const onMap = source === 'map' && b ? ` (map: ${pct(b.inside)} burnt${b.around > 0.05 ? `, ${pct(b.around)} of the land around` : ''})` : '';
+    const why = (burntInside ? 'burnt this season' : young
       ? `young bamboo (planted ${yop})${burntOutside ? ', land around already burnt' : ', land around not burnt'}`
-      : yop != null ? `older bamboo (planted ${yop})` : 'no planting record';
-    return { c, need, young, burntInside, burntOutside, urgent, why };
+      : yop != null ? `older bamboo (planted ${yop})` : 'no planting record') + onMap;
+    return { c, need, young, burntInside, burntOutside, urgent, why, source, burn: b };
   });
 }
 

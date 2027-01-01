@@ -1,6 +1,7 @@
+import area from '@turf/area';
 import type { Asset, Compartment, Crew, CrewPosition, Detection, Me, Road } from '../core/types';
 import { currentShift, seasonOf } from '../core/standby';
-import type { CompartmentStatus, StandbyPost } from '../core/types';
+import type { BurntArea, CompartmentStatus, StandbyPost } from '../core/types';
 
 /**
  * DEMO DATA ONLY — placeholder geometry around the PSP area (≈ 6.83 N, 0.81 W).
@@ -124,5 +125,26 @@ export function demoStandby(): StandbyPost[] {
   ];
 }
 export const demoCompartmentStatus = (): CompartmentStatus[] => [
-  { id: `${seasonOf()}|DEMO-B04`, season: seasonOf(), compartment: 'DEMO-B04', burnt_inside: true, burnt_outside: false, note: '', set_by: 'demo', set_by_name: 'Control (demo)', client_updated_at: new Date().toISOString() },
+  { id: `${seasonOf()}|DEMO-B04`, season: seasonOf(), compartment: 'DEMO-B04', burnt_inside: true, burnt_outside: false, note: '', set_by: 'demo', set_by_name: 'Control (demo)', client_updated_at: new Date(Date.now() - 3 * 864e5).toISOString() },
 ];
+
+/** An irregular burn scar around a point (radius in grid steps), like a shape traced from a satellite image. */
+function scar(c: number, r: number, fx: number, fy: number, rad: number, seed: number): number[][][] {
+  const o = at(c, r, fx, fy), ring: number[][] = [];
+  for (let k = 0; k < 28; k++) {
+    const a = (k / 28) * 2 * Math.PI, w = 1 + 0.22 * Math.sin(3 * a + seed) + 0.12 * Math.cos(5 * a + seed * 2);
+    ring.push([+(o.lon + Math.cos(a) * rad * w * STEP).toFixed(6), +(o.lat + Math.sin(a) * rad * w * STEP).toFixed(6)]);
+  }
+  ring.push(ring[0]);
+  return [ring];
+}
+
+/** Demo burnt-area map (as if imported from a Sentinel-2 burn-scar map): most of B04, land north of the estate, a patch east. */
+export function demoBurntAreas(): BurntArea[] {
+  const d = new Date(Date.now() - 2 * 864e5).toISOString();
+  const geojson: GeoJSON.MultiPolygon = { type: 'MultiPolygon', coordinates: [scar(1, 1, 0.5, 0.55, 0.5, 1), scar(1, 2, 0.35, 0.55, 0.55, 2), scar(3, 0, 0.45, 0.6, 0.38, 3)] };
+  return [{
+    id: '00000000-0000-4000-8000-000000000701', name: 'Sentinel-2 burn scars (demo)', season: seasonOf(), source: 'satellite', burnt_on: d.slice(0, 10),
+    geojson, area_ha: Math.round(area(geojson as any) / 1000) / 10, parts: 3, file_name: 'burnt_demo.geojson', note: '', imported_by: 'demo', imported_by_name: 'Control (demo)', deleted_at: null, client_updated_at: d,
+  }];
+}

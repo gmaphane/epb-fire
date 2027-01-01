@@ -8,7 +8,7 @@ import { setPresence, stopResponding } from './presence';
 import { nowIso } from './time';
 import { nearestCompartment } from './place';
 import type {
-  Assignment, AssignmentState, BarrierCheck, CompartmentStatus, EventKind, StandbyPost, Hazard, Incident, IncidentEvent, IncidentStatus, Perimeter, PhotoRow, Vertex,
+  Assignment, AssignmentState, BarrierCheck, BurntArea, CompartmentStatus, EventKind, StandbyPost, Hazard, Incident, IncidentEvent, IncidentStatus, Perimeter, PhotoRow, Vertex,
 } from './types';
 
 const me = () => {
@@ -355,4 +355,27 @@ export async function setCompartmentStatus(code: string, season: string, f: { bu
   };
   await putLocal('compartment_status', row);
   return row;
+}
+
+// ---------- burnt-area maps (burn scars from satellite images or field mapping, imported as files) ----------
+
+export type BurntInput = Pick<BurntArea, 'name' | 'season' | 'source' | 'burnt_on' | 'geojson' | 'area_ha' | 'parts' | 'file_name' | 'note'>;
+
+export async function saveBurntArea(inp: BurntInput): Promise<BurntArea> {
+  const m = me();
+  if (!can(m.role, 'dispatch')) throw new Error('Only control (coordinators) can import burnt-area maps');
+  if (!inp.geojson?.coordinates?.length) throw new Error('No burnt shapes to import');
+  const row: BurntArea = {
+    id: uuid(), name: inp.name.trim() || inp.file_name, season: inp.season, source: inp.source, burnt_on: inp.burnt_on || null,
+    geojson: inp.geojson, area_ha: inp.area_ha, parts: inp.parts, file_name: inp.file_name, note: (inp.note ?? '').trim(),
+    imported_by: m.id, imported_by_name: m.name ?? '', deleted_at: null, client_updated_at: nowIso(),
+  };
+  await putLocal('burnt_areas', row);
+  return row;
+}
+
+/** Take an imported map away (wrong file, or replaced by a better one). */
+export async function removeBurntArea(a: BurntArea) {
+  if (!can(me().role, 'dispatch')) throw new Error('Only control can remove burnt-area maps');
+  await putLocal('burnt_areas', { ...a, deleted_at: nowIso(), client_updated_at: nowIso() });
 }
