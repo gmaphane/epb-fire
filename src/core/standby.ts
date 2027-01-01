@@ -198,6 +198,90 @@ export function advise(needs: CompNeed[], posts: StandbyPost[], blocks: string[]
   return { protect, covered, uncovered, suggest, idle, thin, tractor: { post: tractorPost, far, centre, moveKm }, blocksMissing, people, ok };
 }
 
+// ---------------------------------------------------------------- is this a good spot for a group?
+
+export type Verdict = 'good' | 'ok' | 'poor';
+export interface SpotCheck {
+  verdict: Verdict;
+  /** young compartments within reach, nearest first. `alone` = no other group reaches it; `mine` = this is the
+   *  nearest group to it (each compartment is credited to its nearest group, so overlapping groups aren't all "extra") */
+  covers: { code: string; m: number; urgent: boolean; alone: boolean; mine: boolean }[];
+  headline: string; // one sentence for control
+  better: { code: string; block: string; lat: number; lon: number; covers: string[] } | null;
+  notes: string[]; // people / equipment remarks
+}
+
+/**
+ * How good a spot is for a standby group, given the other groups this shift (not counting the one being placed).
+ * Each young compartment counts for the group nearest to it:
+ * good = it is the nearest group for some young bamboo (about as much as the best free spot would cover);
+ * ok = it helps but a nearby spot would do more, or everything is already covered;
+ * poor = no young bamboo within reach while some is left uncovered.
+ */
+export function checkSpot(needs: CompNeed[], others: StandbyPost[], spot: { lat: number; lon: number; people?: number; equipment?: Record<string, number>; id?: string }): SpotCheck {
+  const crews = others.filter((p) => p.kind === 'crew' && p.id !== spot.id);
+  const protect = needs.filter((n) => n.need === 'protect');
+  const coveredBy = (n: CompNeed) => crews.some((p) => distToComp(p.lat, p.lon, n.c) <= COVER_M);
+  // nearest other group to a compartment; a tie goes to the group already logged (a new spot has no id yet)
+  const otherBest = (n: CompNeed) => crews.reduce((b, p) => {
+    const m = distToComp(p.lat, p.lon, n.c);
+    return m < b.m || (m === b.m && (!spot.id || p.id < spot.id)) ? { m, id: p.id } : b;
+  }, { m: Infinity, id: '' });
+  const covers = protect
+    .map((n) => ({ n, m: distToComp(spot.lat, spot.lon, n.c) }))
+    .filter((x) => x.m <= COVER_M)
+    .sort((a, b) => a.m - b.m)
+    .map(({ n, m }) => {
+      const o = otherBest(n);
+      const mine = m < o.m || (m === o.m && !!spot.id && spot.id < o.id);
+      return { code: n.c.code, m, urgent: n.urgent, alone: o.m > COVER_M, mine };
+    });
+  const fresh = covers.filter((c) => c.mine);
+  const uncoveredElsewhere = protect.filter((n) => !coveredBy(n) && !covers.some((c) => c.code === n.c.code));
+  const best = advise(needs, crews, []).suggest[0] ?? null;
+  const bestN = best ? best.covers.length : 0;
+  const list = (cs: string[]) => (cs.length > 3 ? `${cs.slice(0, 3).join(', ')} and ${cs.length - 3} more` : cs.join(', '));
+  let verdict: Verdict, headline: string, better: SpotCheck['better'] = null;
+  if (!protect.length) {
+    verdict = 'ok'; headline = 'No young bamboo needs protecting this season. Keep the group where fires usually start.';
+  } else if (fresh.length) {
+    const away = best && bestN > fresh.length && !best.covers.every((c) => fresh.some((f) => f.code === c));
+    verdict = away ? 'ok' : 'good';
+    headline = `Good spot: covers ${list(fresh.map((c) => c.code))} (${fresh.every((c) => c.alone) ? 'young bamboo with no other group' : 'the nearest group to it'}).`;
+    if (away) { better = best; headline = `Helps: covers ${list(fresh.map((c) => c.code))}. Near ${best!.code} a group would cover ${bestN}: ${list(best!.covers)}.`; }
+  } else if (covers.length) {
+    const has = covers.length === 1 ? 'already has a closer group' : 'already have closer groups';
+    if (uncoveredElsewhere.length && best) {
+      verdict = 'poor'; better = best;
+      headline = `${list(covers.map((c) => c.code))} ${has}. ${list(uncoveredElsewhere.map((n) => n.c.code))} has none: better near ${best.code}.`;
+    } else {
+      verdict = 'ok'; headline = `Extra cover: ${list(covers.map((c) => c.code))} ${has}. All young bamboo is covered.`;
+    }
+  } else {
+    const here = needs.find((n) => distToComp(spot.lat, spot.lon, n.c) === 0);
+    const why = here?.need === 'burnt' ? `${here.c.code} has already burnt and no` : 'No';
+    if (best) { verdict = 'poor'; better = best; headline = `${why} young bamboo within ${COVER_M / 1000} km. Better near ${best.code}: covers ${list(best.covers)}.`; }
+    else { verdict = 'ok'; headline = `${why} young bamboo within ${COVER_M / 1000} km, but all young bamboo is already covered.`; }
+  }
+  const notes: string[] = [];
+  if (spot.people != null && spot.people < 2) notes.push('Only 1 person: send at least 2 together.');
+  if (spot.equipment && !Object.values(spot.equipment).some((v) => Number(v) > 0)) notes.push('No equipment recorded: ask what they have.');
+  return { verdict, covers, headline, better, notes };
+}
+
+/** Compartments matching what control heard on the radio: "22", "C22", "c022", "block C 22", "DEMO-C06". */
+export function findCompartments(q: string, comps: Compartment[]): Compartment[] {
+  const t = q.trim().toUpperCase().replace(/BLOCK\s*/g, '').replace(/COMPARTMENT|COMP\.?/g, '').replace(/\s+/g, '');
+  if (!t) return [];
+  const m = /^([A-Z]?)0*(\d+)$/.exec(t);
+  const out = comps.filter((c) => {
+    const k = /([A-Z])0*(\d+)$/.exec(c.code.toUpperCase());
+    if (m && k) return k[2] === m[2] && (!m[1] || m[1] === k[1]);
+    return c.code.toUpperCase().includes(t);
+  });
+  return out.sort((a, b) => a.code.localeCompare(b.code)).slice(0, 8);
+}
+
 // ---------------------------------------------------------------- who is closest to a fire
 
 export interface Closest { id: string; kind: 'standby' | 'tractor' | 'live'; title: string; sub: string; contact: string; m: number }

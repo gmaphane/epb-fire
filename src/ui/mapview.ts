@@ -284,7 +284,7 @@ export interface RenderOpts {
   /** "Record field check" tapped in a road / firebreak / stream / plantain farm popup */
   onBarrier?: (b: BarrierRef) => void;
   /** a compartment tapped: the screen shows its card */
-  onCompartment?: (code: string) => void;
+  onCompartment?: (code: string, lat: number, lon: number) => void;
   onMapClick?: (lat: number, lon: number) => void;
 }
 
@@ -309,6 +309,9 @@ export class MapController {
     this.fixPointer();
     this.map.on('popupopen popupclose tooltipopen zoomend viewreset', () => this.syncOverlayRotation());
     // "Record field check" buttons live in popup HTML: wire them when a popup opens
+    // while the screen is placing something, a tap on a road or firebreak places it there instead of opening its pop-up
+    this.map.on('popupopen', () => { if (this.pick) this.map.closePopup(); });
+    (el as HTMLElement & { __map?: L.Map }).__map = this.map; // lets browser tests find map positions
     this.map.on('popupopen', (e: L.PopupEvent) => {
       const btn = e.popup.getElement()?.querySelector<HTMLButtonElement>('[data-barrier-id]');
       if (!btn) return;
@@ -487,6 +490,15 @@ export class MapController {
   }
 
   /** While true, taps inside compartments place points (report, measure, move) instead of opening details. */
+  /** Briefly outline a shape (e.g. the compartment control just searched for). */
+  private flashLayer: L.Layer | null = null;
+  flash(g: GeoJSON.Geometry) {
+    this.flashLayer?.remove();
+    const l = L.geoJSON(g as any, { style: { color: '#FFFFFF', weight: 4, opacity: 0.95, dashArray: '8 6', fill: false }, interactive: false } as any).addTo(this.map);
+    this.flashLayer = l;
+    setTimeout(() => { if (this.flashLayer === l) { l.remove(); this.flashLayer = null; } }, 5000);
+  }
+
   private pick = false;
   setPick(on: boolean) { this.pick = on; if (on) this.map.closePopup(); }
 
@@ -773,7 +785,7 @@ export class MapController {
         .bindTooltip(esc(`${c.code} · baseline ${r.label}`), { permanent: false, direction: 'center' })
         .on('click', (e: L.LeafletMouseEvent) => {
           if (this.pick && this.clickHandler) this.clickHandler(e);
-          else if (this.last?.o.onCompartment) this.last.o.onCompartment(c.code);
+          else if (this.last?.o.onCompartment) this.last.o.onCompartment(c.code, e.latlng.lat, e.latlng.lng);
           else L.popup({ maxWidth: 330, minWidth: 260, maxHeight: Math.round(window.innerHeight * 0.55), autoPanPaddingTopLeft: L.point(12, 150), autoPanPaddingBottomRight: L.point(12, 190) }).setLatLng(e.latlng).setContent(info()).openOn(this.map);
         })
         .addTo(this.g.compartments);

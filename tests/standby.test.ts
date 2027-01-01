@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { advise, closestTo, compartmentNeeds, COVER_M, currentShift, kitText, previousShift, seasonOf } from '../src/core/standby';
+import { advise, checkSpot, closestTo, compartmentNeeds, COVER_M, currentShift, findCompartments, kitText, previousShift, seasonOf } from '../src/core/standby';
 import type { Compartment, CompartmentStatus, StandbyPost } from '../src/core/types';
 
 const D = 0.009; // ≈ 1 km at the equator
@@ -72,5 +72,60 @@ describe('closest to a fire', () => {
     expect(l[1].title).toBe('3 people at A1');
     expect(l[1].sub).toBe('Yaw · 2 beaters');
     expect(kitText({ cutlass: 1, knapsack: 2 })).toBe('2 knapsacks, 1 cutlass');
+  });
+});
+
+describe('is this a good spot? (checked while control places a group)', () => {
+  const needs = compartmentNeeds(comps, [], '2026-27', 2027);
+  const at = (x: number) => ({ lat: D / 4, lon: x, people: 2, equipment: { beater: 1 } });
+  it('covers young bamboo nobody else covers, as much as the best free spot: good', () => {
+    const c = checkSpot(needs, [], at(D / 4));
+    expect(c.verdict).toBe('good');
+    expect(c.covers.map((x) => x.code)).toEqual(['A1', 'A2']);
+    expect(c.headline).toMatch(/^Good spot: covers A1, A2/);
+  });
+  it('only adds to cover that is already there while other young bamboo has none: poor, with a better spot', () => {
+    // just west of the group in A1: A1 and A2 are both nearer to that group
+    const c = checkSpot(needs, [post('p1', 0)], at(-D / 10));
+    expect(c.verdict).toBe('poor');
+    expect(c.better && ['B2', 'C1']).toContain(c.better!.code);
+    expect(c.headline).toMatch(/already have closer groups/);
+  });
+  it('overlapping groups: each compartment counts for its nearest group, so both can be good', () => {
+    const a1 = post('p1', 0), a2 = post('p2', D + D / 4);
+    expect(checkSpot(needs, [a1, a2], a1)).toMatchObject({ verdict: 'good' });
+    expect(checkSpot(needs, [a1, a2], a1).covers.map((x) => [x.code, x.mine])).toEqual([['A1', true], ['A2', false]]);
+    expect(checkSpot(needs, [a1, a2], a2).covers.find((x) => x.code === 'A2')!.mine).toBe(true);
+  });
+  it('no young bamboo within reach: poor; and far from everything', () => {
+    const c = checkSpot(needs, [], at(10 * D));
+    expect(c.verdict).toBe('poor');
+    expect(c.covers).toEqual([]);
+    expect(c.headline).toMatch(/No young bamboo within 1.5 km/);
+  });
+  it('the last uncovered compartment: good; everything already covered: ok', () => {
+    expect(checkSpot(needs, [post('p1', 0), post('p2', 3 * D)], at(6 * D + D / 4)).verdict).toBe('good');
+    const all = [post('p1', 0), post('p2', 3 * D), post('p3', 6 * D)];
+    expect(checkSpot(needs, all, at(-D / 10)).verdict).toBe('ok'); // next to the A1 group: extra cover only
+  });
+  it('the group being moved is not counted as covering its own spot', () => {
+    expect(checkSpot(needs, [post('me', 6 * D)], { ...at(6 * D + D / 4), id: 'me' }).covers[0]).toMatchObject({ code: 'C1', alone: true });
+  });
+  it('notes one person and no equipment', () => {
+    expect(checkSpot(needs, [], { lat: D / 4, lon: D / 4, people: 1, equipment: {} }).notes).toEqual(['Only 1 person: send at least 2 together.', 'No equipment recorded: ask what they have.']);
+  });
+});
+
+describe('finding the compartment the field names on the radio', () => {
+  const cs = ['C022', 'B022', 'C002', 'C122', 'DEMO-C06'].map((code) => box(code, 'Block ' + code.replace('DEMO-', '')[0], 0, 2020));
+  const f = (q: string) => findCompartments(q, cs).map((c) => c.code);
+  it('matches by number and block letter', () => {
+    expect(f('22')).toEqual(['B022', 'C022']);
+    expect(f('c22')).toEqual(['C022']);
+    expect(f('C022')).toEqual(['C022']);
+    expect(f('block C 22')).toEqual(['C022']);
+    expect(f('compartment 2')).toEqual(['C002']);
+    expect(f('C06')).toEqual(['DEMO-C06']);
+    expect(f('')).toEqual([]);
   });
 });
