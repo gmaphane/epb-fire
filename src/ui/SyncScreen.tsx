@@ -15,6 +15,7 @@ import { go, useGps, useNow } from './hooks';
 import type { Incident, Perimeter } from '../core/types';
 import { disablePush, enablePush, pushState, sendTestPush, type PushState } from '../core/push';
 import { isOffline } from '../core/sync';
+import { gps, HQ, mapUsable, roughText, type FixedPlace } from '../core/gps';
 
 function download(name: string, mime: string, text: string) {
   const a = document.createElement('a');
@@ -148,6 +149,8 @@ export function SyncScreen() {
         </Card>
       )}
 
+      <DeviceLocation />
+
       <Card>
         <h2 class="font-display text-[18px] mb-3">Display</h2>
         <div class="flex p-1 bg-sc rounded-pill">{([['auto', 'Auto', <Smartphone size={16} />], ['day', 'Day', <Sun size={16} />], ['night', 'Night', <Moon size={16} />]] as const).map(([k, l, ic]) => <button key={k} data-testid={'theme-' + k} class={cx('press flex-1 h-10 rounded-pill text-[14px] font-medium inline-flex items-center justify-center gap-1.5', s.theme === k ? 'bg-card text-ink shadow-l1' : 'text-muted')} onClick={() => { setState({ theme: k }); void saveTheme(k); }}>{ic}{l}</button>)}</div>
@@ -216,6 +219,53 @@ function AlertsCard() {
           </ul>
         </details>
       )}
+    </Card>
+  );
+}
+
+/**
+ * Where this device is. Phones use their GPS. A desktop PC has none: the browser guesses from the internet connection
+ * and can put the control room kilometres away, so control sets the computer to HQ (or to exact coordinates).
+ */
+function DeviceLocation() {
+  const g = useGps();
+  const [lat, setLat] = useState(String(g.fixed?.lat ?? HQ.lat));
+  const [lon, setLon] = useState(String(g.fixed?.lon ?? HQ.lon));
+  const set = (p: FixedPlace | null) => { gps.setFixed(p); void metaSet('fixed_place', p); toast(p ? `This device is now at ${p.name}` : "Using the browser's location again"); };
+  const typed = (): FixedPlace | null => {
+    // accepts "6.8288, -0.9214" pasted into the first box, or one number per box
+    const both = lat.split(/[,\s]+/).filter(Boolean);
+    const [a, b] = both.length === 2 ? both.map(Number) : [Number(lat), Number(lon)];
+    return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a) <= 90 && Math.abs(b) <= 180 ? { name: 'HQ', lat: a, lon: b } : null;
+  };
+  const u = mapUsable(g.fix);
+  const f = g.fixed;
+  return (
+    <Card>
+      <h2 class="font-display text-[18px] mb-1">This device's location</h2>
+      <p class="text-[14px] text-muted mb-3" data-testid="device-location-now">
+        {f ? <>Set to <b>{f.name}</b> ({f.lat.toFixed(5)}, {f.lon.toFixed(5)}). The browser's location is not used.</>
+          : !g.fix ? 'No location yet.'
+          : u.ok ? <>From the device: ±{Math.round(g.fix.acc)} m.</>
+          : <>The browser's location is wrong or only a guess ({u.why === 'far' ? 'far from the estate' : roughText(g.fix)}). A computer has no GPS: set it to HQ below.</>}
+      </p>
+      {f ? (
+        <Button kind="secondary" full testid="use-gps" onClick={() => set(null)}>Use the device's GPS instead</Button>
+      ) : (
+        <>
+          <Button kind="primary" full testid="set-hq" onClick={() => set(HQ)}>This computer is at HQ</Button>
+          <details class="mt-3">
+            <summary class="text-[14px] font-semibold text-muted cursor-pointer">Exact coordinates instead</summary>
+            <p class="text-[13px] text-muted mt-2">HQ on the estate map is within about 300 m. For an exact spot, paste coordinates (e.g. from Google Maps: right-click the building).</p>
+            <div class="flex gap-2 mt-2">
+              <input class="flex-1 min-w-0 h-11 rounded-xl border border-line bg-surface px-3 text-[15px] num" aria-label="Latitude" value={lat} onInput={(e) => setLat((e.target as HTMLInputElement).value)} data-testid="fixed-lat" />
+              <input class="flex-1 min-w-0 h-11 rounded-xl border border-line bg-surface px-3 text-[15px] num" aria-label="Longitude" value={lon} onInput={(e) => setLon((e.target as HTMLInputElement).value)} data-testid="fixed-lon" />
+            </div>
+            <Button kind="secondary" full class="mt-2" testid="set-fixed" onClick={() => { const p = typed(); if (p) set(p); else toast('Those are not coordinates', 'err'); }}>Use these coordinates</Button>
+          </details>
+        </>
+      )}
+      <p class="text-[13px] text-faint mt-3">Only on this device. Phones and tablets in the field should use their GPS.</p>
     </Card>
   );
 }

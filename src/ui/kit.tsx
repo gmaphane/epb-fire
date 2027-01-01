@@ -156,6 +156,7 @@ export function GpsChip({ g, compact }: { g: GpsState; compact?: boolean }) {
   const q = quality(g.fix, g.now);
   const dot = { good: 'bg-ok', fair: 'bg-amber', poor: 'bg-fire', none: 'bg-outline' }[q];
   const text =
+    g.fixed ? `At ${g.fixed.name} (set)` :
     g.status === 'denied' ? 'GPS blocked' :
     g.status === 'unavailable' ? 'No GPS' :
     !g.fix ? 'GPS acquiring…' :

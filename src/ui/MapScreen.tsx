@@ -116,6 +116,9 @@ function Swatch({ s }: { s: string }) {
   return <span class="w-3.5 h-3.5 rounded-full" style={{ background: c }} />;
 }
 
+/** shown when the browser's position is not usable (a desktop has no GPS) */
+const LOCATION_HINT = " If this computer is at HQ, set it in Settings → This device's location.";
+
 export function MapScreen() {
   const el = useRef<HTMLDivElement>(null);
   const ctl = useRef<MapController | null>(null);
@@ -181,7 +184,7 @@ export function MapScreen() {
       ctl.current?.map.setView([g.fix.lat, g.fix.lon], Math.max(ctl.current.map.getZoom(), 15));
     } else if (!u.ok && !warnedRough.current) {
       warnedRough.current = true;
-      toast(u.why === 'far' ? 'Your location is far from the estate, so the map stays on the estate.' : `This device's location is only a guess (${roughText(g.fix)}), so the map stays on the estate.`, 'warn');
+      toast((u.why === 'far' ? 'The browser puts this device far from the estate, so the map stays on the estate.' : `This device's location is only a guess (${roughText(g.fix)}), so the map stays on the estate.`) + LOCATION_HINT, 'warn');
     }
   }, [g.fix]);
   useEffect(() => {
@@ -313,7 +316,7 @@ export function MapScreen() {
             <button aria-label="Search" data-testid="appbar-search" onClick={() => setState({ overlay: 'search' })} class="flex-1 min-w-0 flex flex-col items-start text-left leading-tight">
               <span class="text-[15px] font-semibold truncate max-w-full">{CONFIG.appName}</span>
               <span class="text-[12px] text-muted num truncate max-w-full" data-testid="capsule-coords">
-                {here ? <>{Math.abs(here.lat).toFixed(4)}° {here.lat >= 0 ? 'N' : 'S'}, {Math.abs(here.lon).toFixed(4)}° {here.lon >= 0 ? 'E' : 'W'} · ±{Math.round(here.acc)} m</> : g.status === 'denied' ? 'GPS blocked' : 'Finding GPS…'}
+                {g.fixed ? <>At {g.fixed.name} (set on this device)</> : here ? <>{Math.abs(here.lat).toFixed(4)}° {here.lat >= 0 ? 'N' : 'S'}, {Math.abs(here.lon).toFixed(4)}° {here.lon >= 0 ? 'E' : 'W'} · ±{Math.round(here.acc)} m</> : g.status === 'denied' ? 'GPS blocked' : 'Finding GPS…'}
               </span>
             </button>
             <LiveSyncChip />
@@ -352,7 +355,7 @@ export function MapScreen() {
         <div class="absolute right-3 z-[1000] flex flex-col gap-2.5" style={top(72)}>
           <RailButton label={full ? 'Exit full map' : 'Full map'} testid="rail-fullmap" active={full} onClick={() => { const v = !full; setState({ mapFull: v }); void metaSet('mapFull', v); closeAll(); setPanel(false); setTimeout(() => ctl.current?.resized(), 320); }}>{full ? <Minimize2 size={19} /> : <Maximize2 size={19} />}</RailButton>
           <RailButton label="Map layers" testid="rail-layers" active={panel} onClick={() => { setPanel((p) => !p); closeAll(); }}><Layers size={20} /></RailButton>
-          <RailButton label="My location" testid="rail-locate" tone="text-cobalt" onClick={() => { const f = gps.state.fix; const u = mapUsable(f); if (f && u.ok) ctl.current?.glide(f.lat, f.lon, Math.max(ctl.current.map.getZoom(), 16)); else if (f && u.why === 'far') toast('Your location is far from the estate', 'warn'); else if (f) toast(`No GPS on this device: its location is only a guess (${roughText(f)})`, 'warn'); else toast('Waiting for GPS', 'warn'); }}><LocateFixed size={20} /></RailButton>
+          <RailButton label="My location" testid="rail-locate" tone="text-cobalt" onClick={() => { const f = gps.state.fix; const u = mapUsable(f); if (f && u.ok) ctl.current?.glide(f.lat, f.lon, Math.max(ctl.current.map.getZoom(), 16)); else if (f && u.why === 'far') toast('The browser puts this device far from the estate.' + LOCATION_HINT, 'warn'); else if (f) toast(`No GPS on this device: its location is only a guess (${roughText(f)}).` + LOCATION_HINT, 'warn'); else toast('Waiting for GPS', 'warn'); }}><LocateFixed size={20} /></RailButton>
           <RailButton label={bearing != null ? 'Turn north up' : 'Site view'} testid="rail-north" onClick={() => { if (bearing != null) ctl.current?.resetNorth(); else { const c = CONFIG.center; ctl.current?.map.flyTo([c.lat, c.lon], 14, { duration: 0.8 }); } }}>
             <span style={{ transform: `rotate(${-(bearing ?? 0)}deg)`, transition: 'transform .3s ease-out', display: 'inline-flex' }}><NorthDial /></span>
           </RailButton>

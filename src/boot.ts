@@ -1,6 +1,6 @@
 import { IS_DEMO } from './config';
 import { dropOutbox, metaGet, metaSet, outboxCounts, requestPersistence } from './core/db';
-import { gps } from './core/gps';
+import { gps, type FixedPlace } from './core/gps';
 import { MemoryRemote } from './core/memoryRemote';
 import { SupabaseRemote, type Remote } from './core/remote';
 import { getState, hydrate, setState, startStoreSync } from './core/store';
@@ -17,7 +17,9 @@ let started = false;
 function begin() {
   if (started) return;
   started = true;
-  gps.start(); // warm the GNSS fix as early as possible
+  // a computer set to a fixed place (the control room at HQ) uses that, not the browser's guess: read it before the
+  // browser's position can arrive, then warm the GNSS fix
+  void metaGet<FixedPlace>('fixed_place').then((p) => { if (p) gps.setFixed(p); }).catch(() => {}).finally(() => gps.start());
   engine.start();
   void startPresence();
   // a push reached this phone while the app is open: fetch the new record now rather than waiting for the next poll;

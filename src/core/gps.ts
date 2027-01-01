@@ -1,6 +1,11 @@
 import { CONFIG } from '../config';
 import type { GpsFix } from './types';
 
+/** A computer that stays in one place (the control room): its position is set by hand, not read from the browser. */
+export interface FixedPlace { name: string; lat: number; lon: number }
+/** HQ as on the estate map (the HQ camera, placed from the georeferenced plan map, about ±300 m). */
+export const HQ: FixedPlace = { name: 'HQ', lat: 6.8288, lon: -0.921422 };
+
 export type GpsStatus = 'idle' | 'acquiring' | 'ok' | 'denied' | 'unavailable';
 export interface GpsState {
   status: GpsStatus;
@@ -8,6 +13,8 @@ export interface GpsState {
   best: GpsFix | null; // most accurate within the recent window
   samples: number;
   now: number; // ticks every second so "fix age" re-renders
+  /** set on this device by hand: the browser's position is ignored while this is set */
+  fixed: FixedPlace | null;
 }
 
 /**
@@ -15,7 +22,7 @@ export interface GpsState {
  * when a report is opened. Works with no network (GNSS only).
  */
 class Gps {
-  state: GpsState = { status: 'idle', fix: null, best: null, samples: 0, now: Date.now() };
+  state: GpsState = { status: 'idle', fix: null, best: null, samples: 0, now: Date.now(), fixed: null };
   private id: number | null = null;
   private buf: GpsFix[] = [];
   private tickId: ReturnType<typeof setInterval> | null = null;
@@ -47,7 +54,7 @@ class Gps {
       },
       { enableHighAccuracy: true, maximumAge: 0, timeout: 30_000 },
     );
-    this.tickId = setInterval(() => this.set({ now: Date.now() }), 1000);
+    this.tickId = setInterval(() => { if (this.state.fixed) this.injectFixed(); else this.set({ now: Date.now() }); }, 1000);
     // some phones stall the first watch: nudge with a one-off read if nothing arrives, and on return to the app
     const nudge = () => { try { navigator.geolocation.getCurrentPosition((p) => this.onFix(p), () => {}, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20_000 }); } catch { /* ignore */ } };
     setTimeout(() => { if (!this.state.fix && this.id !== null) nudge(); }, 4000);
@@ -64,7 +71,25 @@ class Gps {
     }
   }
 
+  /**
+   * Use a set position on this device (a desktop has no GPS; the browser's guess from the internet connection can be
+   * kilometres off). null goes back to the browser's position.
+   */
+  setFixed(p: FixedPlace | null) {
+    this.buf = [];
+    this.set({ fixed: p, fix: null, best: null });
+    if (p) this.injectFixed();
+    else if (this.id !== null) try { navigator.geolocation.getCurrentPosition((x) => this.onFix(x), () => {}, { enableHighAccuracy: true, maximumAge: 0, timeout: 20_000 }); } catch { /* ignore */ }
+  }
+  private injectFixed() {
+    const p = this.state.fixed!;
+    const fix: GpsFix = { lat: p.lat, lon: p.lon, acc: 5, alt: null, speed: null, heading: null, ts: Date.now() };
+    this.buf = [fix];
+    this.set({ status: 'ok', fix, best: fix, samples: this.state.samples + 1, now: Date.now() });
+  }
+
   private onFix(p: GeolocationPosition) {
+    if (this.state.fixed) return; // this device's position is set by hand
     const fix: GpsFix = {
       lat: p.coords.latitude,
       lon: p.coords.longitude,
