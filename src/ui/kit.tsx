@@ -67,10 +67,10 @@ export function swipe(on: { up?: () => void; down?: () => void; tap?: () => void
 /** Bottom sheet surface (floats over the map). */
 export function Sheet(p: { children: ComponentChildren; class?: string; testid?: string; handle?: boolean; onUp?: () => void; onDown?: () => void; onHandle?: () => void; swipeAll?: boolean }) {
   return (
-    <div data-testid={p.testid} class={cx('bg-card rounded-t-sheet shadow-sheet sheet-enter', p.class)} {...(p.swipeAll ? swipe({ up: p.onUp, down: p.onDown }) : {})}>
+    <div data-testid={p.testid} class={cx('bg-card rounded-t-sheet shadow-sheet sheet-enter', p.handle !== false && 'lg:pt-4', p.class)} {...(p.swipeAll ? swipe({ up: p.onUp, down: p.onDown }) : {})}>
       {p.handle !== false && (
         <div role={p.onHandle ? 'button' : undefined} aria-label={p.onHandle ? 'Expand or collapse' : undefined} data-testid={p.testid ? p.testid + '-handle' : undefined}
-          class={cx('pt-2.5 pb-2 flex justify-center select-none', (p.onHandle || p.onUp || p.onDown) && 'cursor-pointer')}
+          class={cx('pt-2.5 pb-2 flex justify-center select-none lg:hidden', (p.onHandle || p.onUp || p.onDown) && 'cursor-pointer')}
           {...swipe({ up: p.swipeAll ? undefined : p.onUp, down: p.swipeAll ? undefined : p.onDown, tap: p.onHandle })}>
           <span class="w-10 h-1.5 rounded-full bg-schh" />
         </div>

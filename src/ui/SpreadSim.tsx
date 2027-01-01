@@ -107,13 +107,16 @@ const PlayButton = ({ playing, onClick }: { playing: boolean; onClick: () => voi
 export function SpreadSimControl({ v, onShowMap }: { v: SimView; onShowMap?: () => void }) {
   const [playing, setPlaying] = usePlayback(v);
   return (
-    <section class="rounded-2xl bg-surface-low px-4 py-3" data-testid="spread-sim">
+    <section data-testid="spread-sim">
+      <div class="flex items-center justify-between gap-2 mb-1.5">
+        <h3 class="text-[12px] font-semibold uppercase tracking-wide text-muted">Where could it be?</h3>
+        {onShowMap && <button data-testid="spread-show-map" onClick={onShowMap} class="press h-8 px-3 rounded-pill bg-sc text-ink text-[13px] font-semibold flex items-center gap-1.5 shrink-0"><Maximize2 size={14} />Show on map</button>}
+      </div>
       <div class="flex items-center gap-3">
         <PlayButton playing={playing} onClick={() => setPlaying((p) => !p)} />
         <div class="flex-1 min-w-0">
           <div class="flex items-baseline justify-between gap-2">
             <span class="text-[15px] font-semibold num" data-testid="spread-time">{v.label}</span>
-            <span class="text-[12px] text-muted shrink-0">where could it be?</span>
           </div>
           <input type="range" min={0} max={HORIZON_MIN} step={10} value={v.minutes} aria-label="Time ahead"
             data-testid="spread-slider" class="spread-range w-full mt-1"
@@ -121,10 +124,7 @@ export function SpreadSimControl({ v, onShowMap }: { v: SimView; onShowMap?: () 
           <div class="flex justify-between text-[11px] text-faint num -mt-0.5"><span>now</span><span>+2 h</span><span>+4 h</span><span>+6 h</span></div>
         </div>
       </div>
-      <div class="mt-2 flex items-center justify-between gap-2">
-        <p class="text-[13px] num" data-testid="spread-head">Fire front {v.headText}.</p>
-        {onShowMap && <button data-testid="spread-show-map" onClick={onShowMap} class="press h-8 px-3 rounded-pill bg-fire text-on-fire text-[12.5px] font-semibold flex items-center gap-1.5 shrink-0"><Maximize2 size={14} />Show on map</button>}
-      </div>
+      <p class="mt-2 text-[14px] num" data-testid="spread-head">Fire front {v.headText}.</p>
       <p class="mt-1 text-[12px] text-faint leading-snug">
         If nobody stops it{v.windSource === 'blend' ? ', with the latest wind reading easing into the hourly forecast' : v.windSource === 'forecast' ? ', with the hourly wind forecast' : v.windSource === 'current' ? ' and today’s wind holds (no forecast)' : ' (no wind data: calm-air speed)'}
         {v.fromReport ? `, starting from the report at ${hhmm(v.reportedAt)}` : ', starting now from the report point'}. Ignores crews, terrain and firebreaks: a guide to where to look, not a prediction.

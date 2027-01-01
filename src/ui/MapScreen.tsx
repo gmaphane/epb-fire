@@ -224,7 +224,8 @@ export function MapScreen() {
   }, [measure, moving, moveTo]);
   const measureM = measure ? measure.reduce((t, p, i) => (i ? t + haversineM(measure[i - 1][0], measure[i - 1][1], p[0], p[1]) : 0), 0) : 0;
 
-  const here = g.fix;
+  // times and distances only from a trustworthy position: a computer's network guess can be kilometres off
+  const here = mapUsable(g.fix).ok ? g.fix : null;
   const active = s.incidents.filter((i) => isOpen(i.status) && !i.deleted_at);
   const inc = s.incidents.find((i) => i.id === sel);
   const det = s.detections.find((d) => d.id === selDet);
@@ -316,7 +317,7 @@ export function MapScreen() {
             <button aria-label="Search" data-testid="appbar-search" onClick={() => setState({ overlay: 'search' })} class="flex-1 min-w-0 flex flex-col items-start text-left leading-tight">
               <span class="text-[15px] font-semibold truncate max-w-full">{CONFIG.appName}</span>
               <span class="text-[12px] text-muted num truncate max-w-full" data-testid="capsule-coords">
-                {g.fixed ? <>At {g.fixed.name} (set on this device)</> : here ? <>{Math.abs(here.lat).toFixed(4)}° {here.lat >= 0 ? 'N' : 'S'}, {Math.abs(here.lon).toFixed(4)}° {here.lon >= 0 ? 'E' : 'W'} · ±{Math.round(here.acc)} m</> : g.status === 'denied' ? 'GPS blocked' : 'Finding GPS…'}
+                {g.fixed ? <>At {g.fixed.name} (set on this device)</> : g.fix ? <>{Math.abs(g.fix.lat).toFixed(4)}° {g.fix.lat >= 0 ? 'N' : 'S'}, {Math.abs(g.fix.lon).toFixed(4)}° {g.fix.lon >= 0 ? 'E' : 'W'} · ±{roughText(g.fix).slice(1)}</> : g.status === 'denied' ? 'GPS blocked' : 'Finding GPS…'}
               </span>
             </button>
             <LiveSyncChip />
@@ -404,7 +405,7 @@ export function MapScreen() {
           ) : inc && simBar && sim ? (
             <SimBar v={sim} title={`${inc.compartment ?? inc.block ?? 'Fire'} · ${inc.code ?? inc.label}`} onClose={() => setSimBar(false)} />
           ) : inc ? (
-            <IncidentCard onShowSim={() => setSimBar(true)} inc={inc} r={routes.get(inc.id)} role={s.me?.role} onClose={() => setSel(null)} sharingFor={sharing && pr!.incident_id === inc.id ? pr!.status : null} wx={target?.id === inc.id ? wx : null} threats={target?.id === inc.id ? threatList : []} sim={sim} onMove={() => { setMoving(inc.id); setMoveTo(null); setSel(null); }} onDelete={() => setDeleting(inc.id)} />
+            <IncidentCard onShowSim={() => setSimBar(true)} inc={inc} r={routes.get(inc.id)} noPos={!!g.fix && !here} role={s.me?.role} onClose={() => setSel(null)} sharingFor={sharing && pr!.incident_id === inc.id ? pr!.status : null} wx={target?.id === inc.id ? wx : null} threats={target?.id === inc.id ? threatList : []} sim={sim} onMove={() => { setMoving(inc.id); setMoveTo(null); setSel(null); }} onDelete={() => setDeleting(inc.id)} />
           ) : haz ? (
             <Sheet testid="hazard-sheet" class="px-5 pb-5 space-y-4" onDown={() => setSelHaz(null)}>
               <div class="flex items-start justify-between gap-3">
@@ -505,14 +506,14 @@ export function MapScreen() {
   );
 }
 
-function IncidentCard({ inc, r, onClose, sharingFor, wx, threats: th, role, onMove, onDelete, sim, onShowSim }: { onShowSim?: () => void; inc: Incident; r?: Route; onClose: () => void; sharingFor: string | null; wx: Weather | null; threats: Threat[]; role?: string; onMove: () => void; onDelete: () => void; sim?: SimView | null }) {
+function IncidentCard({ inc, r, noPos, onClose, sharingFor, wx, threats: th, role, onMove, onDelete, sim, onShowSim }: { onShowSim?: () => void; inc: Incident; r?: Route; noPos?: boolean; onClose: () => void; sharingFor: string | null; wx: Weather | null; threats: Threat[]; role?: string; onMove: () => void; onDelete: () => void; sim?: SimView | null }) {
   const open = isOpen(inc.status);
   const [menu, setMenu] = useState(false);
   const title = placeOf(inc, getState().compartments);
   const canMove = role === 'responder' || role === 'coordinator' || role === 'admin';
   const canDelete = role === 'coordinator' || role === 'admin';
   return (
-    <Sheet testid="incident-sheet" class="px-5 pb-5 max-h-[66vh] overflow-y-auto" onDown={onClose}>
+    <Sheet testid="incident-sheet" class="px-5 pb-5 max-h-[66vh] lg:max-h-[calc(100vh-140px)] overflow-y-auto overscroll-contain" onDown={onClose}>
       <div class="flex items-start gap-2">
         <div class="flex-1 min-w-0">
           <h2 class="font-display text-[24px] leading-tight truncate">{title}</h2>
@@ -532,26 +533,29 @@ function IncidentCard({ inc, r, onClose, sharingFor, wx, threats: th, role, onMo
         <button aria-label="Close" class="press w-10 h-10 -mr-2 rounded-full flex items-center justify-center text-muted shrink-0" onClick={onClose}><X size={20} /></button>
       </div>
 
-      {r && (
-        <div class="flex items-end gap-6 mt-4">
-          <div><div class="text-[30px] font-semibold num leading-none tracking-[-.02em]">{fmtEta(r.etaMin)}</div><div class="text-[13px] text-muted mt-1">to reach</div></div>
-          <div><div class="text-[20px] font-semibold num leading-none">{fmtDistance(r.distM)}</div><div class="text-[13px] text-muted mt-1">{r.viaTracks ? 'by track' : 'straight line'}</div></div>
+      {r ? (
+        <div class="mt-4 flex items-baseline gap-2 num" data-testid="card-reach">
+          <span class="text-[26px] font-semibold leading-none tracking-[-.02em]">{fmtEta(r.etaMin)}</span>
+          <span class="text-[15px] text-muted">· {fmtDistance(r.distM)} {r.viaTracks ? 'by track' : 'straight line'}</span>
         </div>
-      )}
-
-      <div class="mt-4"><CoordLine lat={inc.lat} lon={inc.lon} /></div>
-      {open && <div class="mt-4"><NearestCrews lat={inc.lat} lon={inc.lon} max={3} /></div>}
+      ) : noPos ? (
+        <p class="mt-3 text-[13px] text-muted" data-testid="card-no-reach">No time to reach: this device has no reliable location. <button class="underline font-medium" onClick={() => go('sync')}>Set it</button></p>
+      ) : null}
 
       <div class="flex items-center gap-2 mt-4">
         {open && (sharingFor
           ? <Button kind="primary" size="lg" class="flex-1" icon={<Navigation size={18} />} testid="navigate" onClick={() => go('navigate/incident/' + inc.id)}>Navigate</Button>
           : <Button kind="primary" size="lg" class="flex-1" icon={<Navigation size={18} />} testid="respond" onClick={() => void setPresence('en_route', inc.id).then(() => { toast('Responding · control can see you'); go('navigate/incident/' + inc.id); })}>Respond</Button>)}
-        <button aria-label="Fire details" class={cx('press h-[54px] rounded-pill border border-line text-ink flex items-center justify-center shrink-0 gap-2 text-[15px] font-semibold', open ? 'w-[54px]' : 'flex-1')} onClick={() => go('incident/' + inc.id)}><ClipboardList size={19} />{!open && 'Details'}</button>
+        <Button kind="secondary" size="lg" class={open ? '' : 'flex-1'} icon={<ClipboardList size={18} />} testid="fire-details" onClick={() => go('incident/' + inc.id)}>Details</Button>
       </div>
       {open && sharingFor && <div class="text-[13px] text-cobalt mt-2 flex items-center justify-between">You're responding · location shared <button class="font-semibold text-muted" onClick={() => void stopResponding().then(() => toast('Stopped responding'))}>Stop</button></div>}
 
-      {sim && <div class="mt-4"><SpreadSimControl v={sim} onShowMap={onShowSim} /></div>}
-      {open && <div class="mt-4"><SpreadPanel wx={wx} th={th} /></div>}
+      <div class="mt-5 pt-4 border-t border-line space-y-4">
+        <CoordLine lat={inc.lat} lon={inc.lon} />
+        {open && <NearestCrews lat={inc.lat} lon={inc.lon} max={3} />}
+        {sim && <SpreadSimControl v={sim} onShowMap={onShowSim} />}
+        {open && <SpreadPanel wx={wx} th={th} />}
+      </div>
     </Sheet>
   );
 }
@@ -561,13 +565,14 @@ function CoordLine({ lat, lon }: { lat: number; lon: number }) {
   const u = toUtm30(lat, lon);
   const g3 = (n: number) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
   return (
-    <button data-testid="card-coords" aria-label="Copy coordinates" class="press w-full text-left rounded-2xl bg-surface-low px-4 py-3 flex items-center gap-3"
+    <button data-testid="card-coords" aria-label="Copy coordinates" class="press w-full text-left flex items-center gap-3 group"
       onClick={() => { void navigator.clipboard?.writeText(`${lat.toFixed(5)}, ${lon.toFixed(5)} | UTM 30N ${g3(u.e)} E ${g3(u.n)} N`); toast('Coordinates copied'); }}>
       <span class="flex-1 min-w-0">
-        <span class="block text-[17px] font-semibold num whitespace-nowrap tracking-[-.01em]">{Math.abs(lat).toFixed(5)}° {lat >= 0 ? 'N' : 'S'}  {Math.abs(lon).toFixed(5)}° {lon >= 0 ? 'E' : 'W'}</span>
+        <span class="block text-[12px] font-semibold uppercase tracking-wide text-muted">Location</span>
+        <span class="block text-[16px] font-semibold num whitespace-nowrap tracking-[-.01em] mt-0.5">{Math.abs(lat).toFixed(5)}° {lat >= 0 ? 'N' : 'S'}  {Math.abs(lon).toFixed(5)}° {lon >= 0 ? 'E' : 'W'}</span>
         <span class="block text-[13px] text-muted num whitespace-nowrap">UTM 30N {g3(u.e)} E {g3(u.n)} N</span>
       </span>
-      <Copy size={17} class="text-muted shrink-0" />
+      <span class="w-9 h-9 rounded-full flex items-center justify-center text-muted group-hover:bg-surface-low shrink-0"><Copy size={17} /></span>
     </button>
   );
 }

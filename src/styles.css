@@ -49,6 +49,8 @@ body {
 .pb-safe { padding-bottom: env(safe-area-inset-bottom, 0); }
 button { font: inherit; }
 button:disabled { opacity: .5; }
+/* mouse screens: slim, quiet scrollbars (the classic Windows bar with arrows looks out of place in the panels) */
+@media (pointer: fine) { * { scrollbar-width: thin; scrollbar-color: rgb(var(--c-outline-v)) transparent; } }
 :focus-visible { outline: 3px solid rgb(var(--c-brand) / .5); outline-offset: 2px; }
 .font-display { font-family: 'Inter Variable', -apple-system, 'Segoe UI', Roboto, sans-serif; font-weight: 700; letter-spacing: -0.02em; }
 

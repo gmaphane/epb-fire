@@ -24,9 +24,9 @@ export function SpreadPanel({ wx, th }: { wx: Weather | null; th: Threat[] }) {
   const shown = all ? th : th.slice(0, 3);
   const age = wx ? wxAge(wx) : 0;
   return (
-    <section class="border-t border-line pt-3" data-testid="spread-panel">
+    <section data-testid="spread-panel">
       <div class="flex items-center justify-between gap-2">
-        <h3 class="text-[15px] font-semibold">Compartments at risk</h3>
+        <h3 class="text-[12px] font-semibold uppercase tracking-wide text-muted">Compartments at risk</h3>
         {wx
           ? <span class="flex items-center gap-1 text-[13px] text-muted num" data-testid="spread-wind"><WindArrow from={wx.windFrom} size={14} />{compass8(wx.windFrom)} {Math.round(wx.windKmh)} km/h{wx.gustKmh != null ? ` · gust ${Math.round(wx.gustKmh)}` : ''}{age > 60 ? <span class="text-amber"> · old</span> : ''}</span>
           : <span class="text-[13px] text-amber" data-testid="spread-wind">No wind data · distance only</span>}

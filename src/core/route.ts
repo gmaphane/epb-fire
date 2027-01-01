@@ -256,4 +256,4 @@ export function route(roads: Road[], layers: MapLayer[], from: { lat: number; lo
   return { coords, distM: onTrackM + offRoadM, onTrackM, offRoadM, etaMin, viaTracks: true, cumM, cumMin };
 }
 
-export const fmtEta = (min: number) => (min < 1 ? '<1 min' : min < 60 ? `${Math.round(min)} min` : `${Math.floor(min / 60)} h ${String(Math.round(min % 60)).padStart(2, '0')}`);
+export const fmtEta = (min: number) => (min < 1 ? '<1 min' : min < 60 ? `${Math.round(min)} min` : (Math.round(min % 60) ? `${Math.floor(min / 60)} h ${Math.round(min % 60)} min` : `${Math.floor(min / 60)} h`));

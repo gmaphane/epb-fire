@@ -9,9 +9,9 @@ export function NearestCrews({ lat, lon, max = 4 }: { lat: number; lon: number; 
   const { posts, live } = useStore((x) => ({ posts: x.standbyPosts, live: x.crewPositions }));
   const list = closestTo(lat, lon, postsFor(posts, currentShift()), live).slice(0, max);
   return (
-    <section class="rounded-2xl bg-surface-low px-4 py-3" data-testid="nearest-crews">
-      <h3 class="text-[13px] font-bold uppercase tracking-wide text-muted">Closest to call</h3>
-      {!list.length && <p class="text-[14px] text-muted mt-1">No standby logged for this shift. Control logs it on the Standby page.</p>}
+    <section data-testid="nearest-crews">
+      <h3 class="text-[12px] font-semibold uppercase tracking-wide text-muted">Closest to call</h3>
+      {!list.length && <p class="text-[14px] text-muted mt-0.5">No standby logged this shift.</p>}
       {list.map((c, i) => (
         <div key={c.id} class="flex items-center gap-3 py-2" data-testid="nearest-row">
           <span class={cx('w-9 h-9 rounded-full flex items-center justify-center text-white shrink-0', c.kind === 'tractor' ? 'bg-[#C2410C]' : c.kind === 'live' ? 'bg-cobalt' : 'bg-[#1E3A8A]')}>
