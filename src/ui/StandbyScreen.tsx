@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import L from 'leaflet';
-import { ChevronLeft, ChevronRight, CircleCheck, Copy, FileUp, MapPin, Minus, Moon, Pencil, Phone, Plus, Sun, Tractor, Trash2, TriangleAlert, Users, X } from 'lucide-preact';
+import { ChevronLeft, ChevronRight, CircleCheck, Copy, Eye, EyeOff, FileUp, MapPin, Minus, Moon, Pencil, Phone, Plus, Sun, Tractor, Trash2, TriangleAlert, Users, X } from 'lucide-preact';
 import { copyShift, endStandbyPost, removeBurntArea, saveStandbyPost, setCompartmentStatus, locate } from '../core/actions';
 import { AROUND_M, burnStats, pct, scarsOf } from '../core/burnt';
+import { isBuiltinCopy, mergeBurnt, setBuiltinHidden } from '../core/builtinBurnt';
 import { can } from '../core/flow';
 import { fmtNear, nearestCompartment } from '../core/place';
 import {
-  advise, centreOf, COVER_M, compartmentNeeds, currentShift, EQUIPMENT, kitText, postsFor, previousShift, seasonOf, shiftLabel, TRACTOR_REACH_M,
+  advise, centreOf, COVER_M, compartmentNeeds, currentShift, EQUIPMENT, guidance, kitText, postsFor, previousShift, seasonOf, shiftLabel, TRACTOR_REACH_M,
   type Advice, type CompNeed,
 } from '../core/standby';
 import { toast, useStore } from '../core/store';
@@ -27,7 +28,7 @@ export function StandbyScreen() {
   const s = useStore((x) => ({
     compartments: x.compartments, standbyPosts: x.standbyPosts, compartmentStatus: x.compartmentStatus, incidents: x.incidents, me: x.me,
     assets: x.assets, roads: x.roads, detections: x.detections, hazards: x.hazards, perimeters: x.perimeters, mapLayers: x.mapLayers,
-    layers: x.layers, crewPositions: x.crewPositions, crews: x.crews, basemap: x.basemap, burntAreas: x.burntAreas,
+    layers: x.layers, crewPositions: x.crewPositions, crews: x.crews, basemap: x.basemap, burntAreas: x.burntAreas, builtinBurnt: x.builtinBurnt, hiddenBurnt: x.hiddenBurnt,
   }));
   const canEdit = can(s.me?.role, 'dispatch');
   const [sh, setSh] = useState<ShiftKey>(() => currentShift());
@@ -39,9 +40,10 @@ export function StandbyScreen() {
   const prevPosts = useMemo(() => postsFor(s.standbyPosts, prevKey), [s.standbyPosts, prevKey.date, prevKey.shift]);
   const blocks = useMemo(() => [...new Set(s.compartments.map((c) => c.block).filter(Boolean))].sort(), [s.compartments]);
   // what the imported burnt-area maps (and closed walked fire edges) show for each compartment this season
-  const burn = useMemo(() => burnStats(s.compartments, scarsOf(s.burntAreas, season, s.perimeters)), [s.compartments, s.burntAreas, s.perimeters, season]);
+  const allBurnt = useMemo(() => mergeBurnt(s.burntAreas, s.builtinBurnt, s.hiddenBurnt), [s.burntAreas, s.builtinBurnt, s.hiddenBurnt]);
+  const burn = useMemo(() => burnStats(s.compartments, scarsOf(allBurnt, season, s.perimeters)), [s.compartments, allBurnt, s.perimeters, season]);
   const needs = useMemo(() => compartmentNeeds(s.compartments, s.compartmentStatus, season, undefined, burn), [s.compartments, s.compartmentStatus, season, burn]);
-  const maps = useMemo(() => s.burntAreas.filter((a) => !a.deleted_at).sort((a, b) => (b.burnt_on ?? '').localeCompare(a.burnt_on ?? '') || b.client_updated_at.localeCompare(a.client_updated_at)), [s.burntAreas]);
+  const maps = useMemo(() => [...s.builtinBurnt, ...s.burntAreas.filter((a) => !a.deleted_at)].sort((a, b) => (b.burnt_on ?? '').localeCompare(a.burnt_on ?? '') || b.client_updated_at.localeCompare(a.client_updated_at)), [s.burntAreas]);
   const adv = useMemo(() => advise(needs, posts, blocks), [needs, posts, blocks]);
 
   const [placing, setPlacing] = useState<null | { kind: StandbyPost['kind']; id?: string }>(null);
@@ -75,8 +77,8 @@ export function StandbyScreen() {
   compClick.current = (code) => { if (!placing) setComp(code); };
   const onCompartment = useMemo(() => (code: string) => compClick.current(code), []);
   useEffect(() => {
-    ctl.current?.render({ ...s, incidents: s.incidents.filter((i) => !i.deleted_at), layers, fuelDryness: [], fireDanger: [], feedStatus: [], riskConfig: [] } as any, { onCompartment });
-  }, [s.compartments, s.incidents, s.assets, s.roads, s.mapLayers, s.crewPositions, s.burntAreas, s.perimeters, layers]);
+    ctl.current?.render({ ...s, burntAreas: allBurnt, incidents: s.incidents.filter((i) => !i.deleted_at), layers, fuelDryness: [], fireDanger: [], feedStatus: [], riskConfig: [] } as any, { onCompartment });
+  }, [s.compartments, s.incidents, s.assets, s.roads, s.mapLayers, s.crewPositions, allBurnt, s.perimeters, layers]);
   // placing a group: the next map click says where
   useEffect(() => {
     const c = ctl.current;
@@ -202,7 +204,7 @@ export function StandbyScreen() {
           </Section>
 
           <Section title={`4. Burnt-area maps (${season})`} testid="burnt-maps">
-            <BurntMaps maps={maps} season={season} canEdit={canEdit} onImport={() => { setComp(null); setDraft(null); setImporting(true); }}
+            <BurntMaps maps={maps} builtin={s.builtinBurnt} hidden={s.hiddenBurnt} season={season} canEdit={canEdit} onImport={() => { setComp(null); setDraft(null); setImporting(true); }}
               onShow={(a) => { const b = L.geoJSON(a.geojson as any).getBounds(); if (b.isValid()) ctl.current?.map.fitBounds(b, { padding: [40, 40], maxZoom: 15 }); }} />
           </Section>
 
@@ -326,24 +328,38 @@ function Legend() {
 const SOURCE_LABEL: Record<BurntArea['source'], string> = { satellite: 'satellite', field: 'field mapping', other: 'other' };
 const fmtDay = (d: string | null) => (d ? new Date(`${d}T12:00:00Z`).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }) : 'no date');
 
-function BurntMaps({ maps, season, canEdit, onImport, onShow }: { maps: BurntArea[]; season: string; canEdit: boolean; onImport: () => void; onShow: (a: BurntArea) => void }) {
+function BurntMaps({ maps, builtin, hidden, season, canEdit, onImport, onShow }: { maps: BurntArea[]; builtin: BurntArea[]; hidden: string[]; season: string; canEdit: boolean; onImport: () => void; onShow: (a: BurntArea) => void }) {
   const [older, setOlder] = useState(false);
   const now = maps.filter((a) => a.season === season), past = maps.filter((a) => a.season !== season);
-  const row = (a: BurntArea, dim = false) => (
-    <div key={a.id} class={cx('py-2.5 flex items-center gap-3', dim && 'opacity-70')} data-testid="burnt-row">
-      <span class="w-9 h-9 rounded-xl shrink-0" style={`background:${BURNT_STYLE.fillColor};opacity:.55`} />
-      <button class="flex-1 min-w-0 text-left" onClick={() => onShow(a)}>
-        <div class="text-[15.5px] font-semibold truncate">{a.name || a.file_name}</div>
-        <div class="text-[13.5px] text-muted">{fmtDay(a.burnt_on)} · {a.area_ha} ha · {SOURCE_LABEL[a.source]}{dim ? ` · ${a.season}` : ''}</div>
-      </button>
-      {canEdit && (
-        <button aria-label={`Remove ${a.name}`} class="press w-10 h-10 rounded-full flex items-center justify-center text-muted hover:text-fire" data-testid="burnt-remove"
-          onClick={() => { if (confirm(`Remove the burnt-area map "${a.name || a.file_name}"? It disappears from every phone.`)) void removeBurntArea(a).then(() => toast('Map removed')).catch((e) => toast((e as Error).message, 'err')); }}>
-          <Trash2 size={17} />
+  const row = (a: BurntArea, dim = false) => {
+    const off = !!a.builtin && hidden.includes(a.id);
+    const copy = !a.builtin && isBuiltinCopy(a, builtin);
+    return (
+      <div key={a.id} class={cx('py-2.5 flex items-center gap-3', (dim || off || copy) && 'opacity-60')} data-testid="burnt-row">
+        <span class="w-9 h-9 rounded-xl shrink-0" style={`background:${BURNT_STYLE.fillColor};opacity:${off ? 0.15 : 0.55}`} />
+        <button class="flex-1 min-w-0 text-left" onClick={() => onShow(a)}>
+          <div class="text-[15.5px] font-semibold truncate">
+            {a.builtin && <span class="mr-1.5 align-[2px] inline-block px-1.5 py-[1px] rounded-md bg-sc text-[11px] font-bold uppercase tracking-wide text-muted" data-testid="builtin-badge">Built-in</span>}
+            {a.name || a.file_name}
+          </div>
+          <div class="text-[13.5px] text-muted">
+            {fmtDay(a.burnt_on)} · {a.area_ha} ha · {SOURCE_LABEL[a.source]}{dim ? ` · ${a.season}` : ''}{off ? ' · hidden on this device' : ''}{copy ? ' · same file as a built-in map, not counted twice' : ''}
+          </div>
         </button>
-      )}
-    </div>
-  );
+        {a.builtin ? (
+          <button aria-label={`${off ? 'Show' : 'Hide'} ${a.name}`} class="press h-9 px-3 rounded-pill bg-sc text-[13px] font-semibold flex items-center gap-1.5 shrink-0" data-testid="burnt-hide"
+            onClick={() => void setBuiltinHidden(a.id, !off)}>
+            {off ? <><Eye size={15} />Show</> : <><EyeOff size={15} />Hide</>}
+          </button>
+        ) : canEdit && (
+          <button aria-label={`Remove ${a.name}`} class="press w-10 h-10 rounded-full flex items-center justify-center text-muted hover:text-fire" data-testid="burnt-remove"
+            onClick={() => { if (confirm(`Remove the burnt-area map "${a.name || a.file_name}"? It disappears from every phone.`)) void removeBurntArea(a).then(() => toast('Map removed')).catch((e) => toast((e as Error).message, 'err')); }}>
+            <Trash2 size={17} />
+          </button>
+        )}
+      </div>
+    );
+  };
   return (
     <>
       {!now.length && <p class="text-[15px] text-muted py-2">No burnt-area map for this season yet.{canEdit ? ' Import the latest burn-scar map from GIS.' : ''}</p>}
@@ -469,6 +485,7 @@ function CompartmentStatusSheet({ code, needs, season, canEdit, onClose, onAddHe
           <div class="flex-1">
             <h2 class="font-display text-[24px] leading-tight">{code}</h2>
             <div class="text-[14px] text-muted">{c.block} · {n.why}</div>
+            <div class={cx('mt-1.5 text-[15px] font-semibold', n.need === 'protect' ? 'text-fire' : n.burntInside ? 'text-ink' : 'text-muted')} data-testid="comp-guidance">{guidance(n)}</div>
           </div>
           <button aria-label="Close" class="press w-10 h-10 rounded-full flex items-center justify-center text-muted" onClick={onClose}><X size={20} /></button>
         </div>

@@ -8,6 +8,7 @@ import { SyncEngine } from './core/sync';
 import { setPresence, startPresence } from './core/presence';
 import type { Me } from './core/types';
 import { refreshPush } from './core/push';
+import { loadBuiltinBurnt } from './core/builtinBurnt';
 
 export const remote: Remote = IS_DEMO ? new MemoryRemote({ latencyMs: 150 }) : new SupabaseRemote();
 export const engine = new SyncEngine(remote);
@@ -37,6 +38,7 @@ export async function startApp() {
   startStoreSync();
   void requestPersistence();
   await hydrate();
+  void loadBuiltinBurnt().catch((e) => console.warn('Built-in burnt areas not loaded', e));
   const me = await metaGet<Me>('me');
   if (me) begin();
 }

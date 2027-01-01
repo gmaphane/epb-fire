@@ -96,6 +96,13 @@ export function compartmentNeeds(comps: Compartment[], statuses: CompartmentStat
   });
 }
 
+/** One line of guidance for a compartment, in the same words as the GIS team's check sheet. */
+export function guidance(n: CompNeed): string {
+  if (n.burntInside) return n.burntOutside ? 'No standby needed (compartment and surroundings burnt)' : 'No standby needed (compartment burnt, surroundings not)';
+  if (n.need === 'protect') return n.urgent ? 'Protect: young bamboo, surroundings not burnt' : 'Protect: young bamboo (surroundings already burnt)';
+  return 'Keep standby as planned';
+}
+
 /** Metres from a point to a compartment (0 inside). */
 export function distToComp(lat: number, lon: number, c: Compartment): number {
   return pointInPolygon(lat, lon, c.geojson) ? 0 : nearestEdge(lat, lon, c.geojson).distM;

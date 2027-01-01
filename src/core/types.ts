@@ -417,6 +417,8 @@ export interface BurntArea extends Local {
   deleted_at: string | null;
   client_updated_at: string;
   updated_at?: string;
+  /** shipped with the app (never synced, can't be removed; each device can hide it) */
+  builtin?: boolean;
 }
 
 /** Tables replicated between device and server. */

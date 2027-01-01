@@ -33,6 +33,7 @@ import { enablePush, pushState, type PushState } from '../core/push';
 import { promptInstall, useInstall } from '../core/install';
 import type { FireDanger } from '../core/types';
 import { placeOf } from '../core/place';
+import { mergeBurnt } from '../core/builtinBurnt';
 
 /** The few layers people actually switch. Hazards are always shown; everything else stays in the data. */
 const LAYERS: { k: string; label: string; swatch: string }[] = [
@@ -120,7 +121,7 @@ export function MapScreen() {
   const ctl = useRef<MapController | null>(null);
   const s = useStore((x) => ({
     incidents: x.incidents, assets: x.assets, compartments: x.compartments, roads: x.roads, detections: x.detections, hazards: x.hazards,
-    perimeters: x.perimeters, mapLayers: x.mapLayers, burntAreas: x.burntAreas, layers: x.layers, crewPositions: x.crewPositions, crews: x.crews, me: x.me,
+    perimeters: x.perimeters, mapLayers: x.mapLayers, burntAreas: x.burntAreas, builtinBurnt: x.builtinBurnt, hiddenBurnt: x.hiddenBurnt, layers: x.layers, crewPositions: x.crewPositions, crews: x.crews, me: x.me,
     mapFull: x.mapFull, presence: x.presence, readiness: x.readiness, fireDanger: x.fireDanger, basemap: x.basemap, mapFocus: x.mapFocus, fuelDryness: x.fuelDryness, feedStatus: x.feedStatus, riskConfig: x.riskConfig,
   }));
   const g = useGpsFix();
@@ -163,10 +164,12 @@ export function MapScreen() {
     onBarrier: (b: BarrierRef) => { setBarrier(b); setSel(null); setSelDet(null); setSelHaz(null); setSelCmp(null); setPanel(false); setPresenceMenu(false); },
     onCompartment: (code: string) => { setSelCmp(code); setSel(null); setSelDet(null); setSelHaz(null); setBarrier(null); setSheet('closed'); setPanel(false); setPresenceMenu(false); },
   }), []);
+  // imported burnt-area maps plus the built-in ones not hidden on this device
+  const burntAll = useMemo(() => mergeBurnt(s.burntAreas, s.builtinBurnt, s.hiddenBurnt), [s.burntAreas, s.builtinBurnt, s.hiddenBurnt]);
   useEffect(() => {
     // the controller only rebuilds the layer groups whose data changed
-    ctl.current?.render(s, { selectedId: sel, ...handlers });
-  }, [s.incidents, s.assets, s.compartments, s.roads, s.detections, s.hazards, s.perimeters, s.mapLayers, s.burntAreas, s.layers, s.crewPositions, s.crews, s.me, s.fuelDryness, s.fireDanger, s.feedStatus, s.riskConfig, sel]);
+    ctl.current?.render({ ...s, burntAreas: burntAll }, { selectedId: sel, ...handlers });
+  }, [s.incidents, s.assets, s.compartments, s.roads, s.detections, s.hazards, s.perimeters, s.mapLayers, burntAll, s.layers, s.crewPositions, s.crews, s.me, s.fuelDryness, s.fireDanger, s.feedStatus, s.riskConfig, sel]);
   useEffect(() => {
     ctl.current?.setMe(g.fix);
     if (g.fix && !followed.current && !s.mapFocus) {

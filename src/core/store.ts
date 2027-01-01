@@ -25,6 +25,9 @@ export interface AppState {
   readiness: Readiness | null;
   mapLayers: MapLayer[];
   burntAreas: BurntArea[];
+  /** burnt-area maps shipped with the app (builtinBurnt.ts) and the ones hidden on this device */
+  builtinBurnt: BurntArea[];
+  hiddenBurnt: string[];
   barrierChecks: BarrierCheck[];
   fuelDryness: FuelDryness[];
   feedStatus: FeedStatus[];
@@ -48,7 +51,7 @@ const initial: AppState = {
   booted: false,
   me: null,
   incidents: [], events: [], assignments: [], perimeters: [], photos: [], hazards: [], detections: [],
-  assets: [], compartments: [], roads: [], crews: [], crewPositions: [], fireDanger: [], readiness: null, mapLayers: [], barrierChecks: [], fuelDryness: [], feedStatus: [], riskConfig: [], standbyPosts: [], compartmentStatus: [], burntAreas: [],
+  assets: [], compartments: [], roads: [], crews: [], crewPositions: [], fireDanger: [], readiness: null, mapLayers: [], barrierChecks: [], fuelDryness: [], feedStatus: [], riskConfig: [], standbyPosts: [], compartmentStatus: [], burntAreas: [], builtinBurnt: [], hiddenBurnt: [],
   sync: null,
   toast: null,
   theme: 'auto',
