@@ -696,7 +696,7 @@ export class MapController {
     if (ch('detections', 'layers') || po?.onDetection !== o.onDetection) this.renderDetections(s, o);
     if (ch('hazards', 'layers') || po?.onHazard !== o.onHazard) this.renderHazards(s, o);
     if (ch('perimeters', 'incidents')) this.renderPerimeters(s);
-    if (ch('incidents') || po?.selectedId !== o.selectedId || po?.onIncident !== o.onIncident) this.renderIncidents(s, o);
+    if (ch('incidents', 'layers') || po?.selectedId !== o.selectedId || po?.onIncident !== o.onIncident) this.renderIncidents(s, o);
   }
 
   private renderOverlays(s: MapData) {
@@ -853,6 +853,8 @@ export class MapController {
       if (i.deleted_at) continue;
       const open = i.status !== 'out' && i.status !== 'dismissed';
       const sel = o.selectedId === i.id;
+      // fires that are out or dismissed stay off the map unless "Old fires" is on (or one is opened)
+      if (!open && !sel && !s.layers.closed_fires) continue;
       const col = incidentColor(i.status);
       const sub = i.status === 'reported' ? 'Unverified' : open ? `Active · ${STATUS_LABEL[i.status]}` : STATUS_LABEL[i.status];
       const icon = open

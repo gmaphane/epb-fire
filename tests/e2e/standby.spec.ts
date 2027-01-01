@@ -83,6 +83,9 @@ for (const size of SIZES) {
       await expect(page.getByTestId('group-row')).toHaveCount(3);
       const row = page.getByTestId('group-row').filter({ hasText: '2 people' });
       await expect(row.getByTestId('group-verdict')).toBeVisible();
+      // no suggestion pins on the map, no old standby-post markers
+      await expect(page.getByTestId('standby-map')).not.toContainText('Put a group here');
+      await expect(page.getByTestId('standby-screen')).not.toContainText(/groups?/i);
       await page.screenshot({ path: `shots/standby-radio-${size.name}.png` });
       expect(errors).toEqual([]);
     });

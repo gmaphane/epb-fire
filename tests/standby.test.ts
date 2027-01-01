@@ -82,14 +82,14 @@ describe('is this a good spot? (checked while control places a group)', () => {
     const c = checkSpot(needs, [], at(D / 4));
     expect(c.verdict).toBe('good');
     expect(c.covers.map((x) => x.code)).toEqual(['A1', 'A2']);
-    expect(c.headline).toMatch(/^Covers A1, A2: young bamboo no other group covers/);
+    expect(c.headline).toMatch(/^Covers A1, A2: young bamboo nobody else covers/);
   });
   it('only adds to cover that is already there while other young bamboo has none: poor, with a better spot', () => {
     // just west of the group in A1: A1 and A2 are both nearer to that group
     const c = checkSpot(needs, [post('p1', 0)], at(-D / 10));
     expect(c.verdict).toBe('poor');
     expect(c.better && ['B2', 'C1']).toContain(c.better!.code);
-    expect(c.headline).toMatch(/already have closer groups/);
+    expect(c.headline).toMatch(/already have people closer/);
   });
   it('overlapping groups: each compartment counts for its nearest group, so both can be good', () => {
     const a1 = post('p1', 0), a2 = post('p2', D + D / 4);

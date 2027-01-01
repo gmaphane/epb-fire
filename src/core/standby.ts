@@ -243,17 +243,17 @@ export function checkSpot(needs: CompNeed[], others: StandbyPost[], spot: { lat:
   const list = (cs: string[]) => (cs.length > 3 ? `${cs.slice(0, 3).join(', ')} and ${cs.length - 3} more` : cs.join(', '));
   let verdict: Verdict, headline: string, better: SpotCheck['better'] = null;
   if (!protect.length) {
-    verdict = 'ok'; headline = 'No young bamboo needs protecting this season. Keep the group where fires usually start.';
+    verdict = 'ok'; headline = 'No young bamboo needs protecting this season. Keep people where fires usually start.';
   } else if (fresh.length) {
     const away = best && bestN > fresh.length && !best.covers.every((c) => fresh.some((f) => f.code === c));
     verdict = away ? 'ok' : 'good';
-    headline = `Covers ${list(fresh.map((c) => c.code))}: ${fresh.every((c) => c.alone) ? 'young bamboo no other group covers' : 'this is the nearest group'}.`;
-    if (away) { better = best; headline = `Covers ${list(fresh.map((c) => c.code))}. A group near ${best!.code} would cover ${bestN} young compartments.`; }
+    headline = `Covers ${list(fresh.map((c) => c.code))}: ${fresh.every((c) => c.alone) ? 'young bamboo nobody else covers' : 'nobody is closer'}.`;
+    if (away) { better = best; headline = `Covers ${list(fresh.map((c) => c.code))}. People near ${best!.code} would cover ${bestN} young compartments.`; }
   } else if (covers.length) {
-    const has = covers.length === 1 ? 'already has a closer group' : 'already have closer groups';
+    const has = covers.length === 1 ? 'already has people closer' : 'already have people closer';
     if (uncoveredElsewhere.length && best) {
       verdict = 'poor'; better = best;
-      headline = `${list(covers.map((c) => c.code))} ${has}. ${uncoveredElsewhere.length} young ${uncoveredElsewhere.length === 1 ? 'compartment has' : 'compartments have'} no group: better near ${best.code}.`;
+      headline = `${list(covers.map((c) => c.code))} ${has}. ${uncoveredElsewhere.length} young ${uncoveredElsewhere.length === 1 ? 'compartment has' : 'compartments have'} nobody: better near ${best.code}.`;
     } else {
       verdict = 'ok'; headline = `Extra cover: ${list(covers.map((c) => c.code))} ${has}. All young bamboo is covered.`;
     }

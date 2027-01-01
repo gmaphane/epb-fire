@@ -60,7 +60,7 @@ export function StandbyScreen() {
   // ---------------------------------------------------------------- map
   const el = useRef<HTMLDivElement>(null);
   const ctl = useRef<MapController | null>(null);
-  const layers = useMemo(() => ({ ...s.layers, risk_rating: false, dryness: false, crews: true, detections: false, compartments: true, burnt_area: true }), [s.layers]);
+  const layers = useMemo(() => ({ ...s.layers, risk_rating: false, dryness: false, crews: true, detections: false, standby_post: false, compartments: true, burnt_area: true }), [s.layers]);
   useEffect(() => {
     const c = new MapController(el.current!);
     ctl.current = c;
@@ -83,7 +83,7 @@ export function StandbyScreen() {
   compClick.current = (code) => { if (!placing && !canEdit) setComp(code); };
   const onCompartment = useMemo(() => (code: string) => compClick.current(code), []);
   useEffect(() => {
-    ctl.current?.render({ ...s, burntAreas: allBurnt, incidents: s.incidents.filter((i) => !i.deleted_at), layers, fuelDryness: [], fireDanger: [], feedStatus: [], riskConfig: [] } as any, { onCompartment });
+    ctl.current?.render({ ...s, burntAreas: allBurnt, incidents: s.incidents.filter((i) => !i.deleted_at && i.status !== 'out' && i.status !== 'dismissed'), layers, fuelDryness: [], fireDanger: [], feedStatus: [], riskConfig: [] } as any, { onCompartment });
   }, [s.compartments, s.incidents, s.assets, s.roads, s.mapLayers, s.crewPositions, allBurnt, s.perimeters, layers]);
   // the radio call: "2 people along compartment 22" → control clicks there and the group form opens at that point.
   // With a form open, a click moves the group; after "Add group" / "Move tractor" the click places that.
@@ -136,9 +136,6 @@ export function StandbyScreen() {
     }
     // the map being imported: a warm fill, no outline, so it can be checked against the compartments before importing
     if (preview) L.geoJSON(preview as any, { style: { stroke: false, fillColor: '#EA580C', fillOpacity: 0.45 }, interactive: false } as any).addTo(g);
-    if (canEdit) for (const sg of adv.suggest) {
-      L.marker([sg.lat, sg.lon], { zIndexOffset: 1400, interactive: false, icon: L.divIcon({ className: '', iconSize: [0, 0], html: `<div class="anc" style="position:absolute;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center"><div style="background:#fff;color:#B91C1C;border:2px dashed #B91C1C;font:700 12px/1.1 system-ui,sans-serif;padding:4px 8px;border-radius:10px;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.25)">Put a group here</div><div style="width:2px;height:10px;background:#B91C1C"></div><div style="width:12px;height:12px;border-radius:50%;background:#B91C1C;border:2px solid #fff"></div></div>` }) }).addTo(g);
-    }
   }, [needs, posts, adv, canEdit, preview, checks, draft?.id, draft?.lat, draft?.lon, draft?.kind, draft?.people, draftCheck?.verdict]);
   // show the whole map being imported (once per file)
   useEffect(() => {
@@ -181,7 +178,7 @@ export function StandbyScreen() {
         <div ref={el} class="absolute inset-0" data-testid="standby-map" />
         {placing && (
           <div class="absolute top-3 left-1/2 -translate-x-1/2 z-[500] bg-ink text-white rounded-2xl shadow-l3 px-5 py-3 flex items-center gap-4 text-[16px] font-semibold" data-testid="place-banner">
-            <MapPin size={20} />Click on the map where the {placing.kind === 'tractor' ? 'tractor' : 'group'} is
+            <MapPin size={20} />Click on the map where {placing.kind === 'tractor' ? 'the tractor is' : 'the people are'}
             <button class="press h-9 px-4 rounded-pill bg-white/15 text-[14px]" onClick={() => setPlacing(null)}>Cancel</button>
           </div>
         )}
@@ -204,11 +201,11 @@ export function StandbyScreen() {
             </div>
           </header>
 
-          <Summary adv={adv} groups={posts.filter((p) => p.kind === 'crew').length} />
+          <Summary adv={adv} spots={posts.filter((p) => p.kind === 'crew').length} />
 
           {canEdit && (
             <div class="grid grid-cols-2 gap-2">
-              <Button kind="primary" size="lg" icon={<Plus size={20} />} testid="add-group" onClick={() => startPlace('crew')}>Add group</Button>
+              <Button kind="primary" size="lg" icon={<Plus size={20} />} testid="add-group" onClick={() => startPlace('crew')}>Add people</Button>
               <Button kind="secondary" size="lg" icon={<Tractor size={20} />} testid="place-tractor" onClick={() => (adv.tractor.post ? startPlace('tractor', adv.tractor.post.id) : startPlace('tractor'))}>{adv.tractor.post ? 'Move tractor' : 'Place tractor'}</Button>
               {!posts.length && prevPosts.length > 0 && (
                 <Button kind="tonal" class="col-span-2" icon={<Copy size={18} />} testid="copy-shift"
@@ -228,7 +225,7 @@ export function StandbyScreen() {
                   <span class={cx('w-9 h-9 rounded-full flex items-center justify-center shrink-0', ps.length ? 'bg-moss text-on-moss' : 'bg-amber-bg text-amber')}>{ps.length ? <CircleCheck size={19} /> : <Phone size={17} />}</span>
                   <div class="flex-1 min-w-0">
                     <div class="text-[16px] font-semibold">{b}</div>
-                    <div class="text-[14px] text-muted">{ps.length ? `${ps.length} ${ps.length === 1 ? 'group' : 'groups'} · ${ppl} ${ppl === 1 ? 'person' : 'people'}` : 'Not logged yet: call them'}</div>
+                    <div class="text-[14px] text-muted">{ps.length ? `${ppl} ${ppl === 1 ? 'person' : 'people'}${ps.length > 1 ? ` at ${ps.length} spots` : ''}` : 'Not logged yet: call them'}</div>
                   </div>
                 </div>
               );
@@ -239,8 +236,8 @@ export function StandbyScreen() {
             <AdviceList adv={adv} canEdit={canEdit} show={show} addAt={addAt} onEdit={(p) => setDraft(toDraft(p))} />
           </Section>
 
-          <Section title={`3. Groups this shift (${posts.length})`} testid="groups">
-            {!posts.length && <p class="text-[15px] text-muted py-2">None logged yet. Click the map where a group is (or press <b>Add group</b>).</p>}
+          <Section title={`3. On standby this shift (${posts.length})`} testid="groups">
+            {!posts.length && <p class="text-[15px] text-muted py-2">None logged yet. Click the map where people are (or press <b>Add people</b>).</p>}
             {posts.map((p) => (
               <button key={p.id} class="w-full text-left py-3 flex items-start gap-3 active:bg-surface-low" data-testid="group-row" onClick={() => { show(p.lat, p.lon); if (canEdit) setDraft(toDraft(p)); }}>
                 <span class={cx('w-10 h-10 rounded-full flex items-center justify-center shrink-0 text-white font-bold text-[15px]', p.kind === 'tractor' ? 'bg-[#C2410C]' : 'bg-[#1E3A8A]')}>{p.kind === 'tractor' ? <Tractor size={19} /> : p.people}</span>
@@ -262,11 +259,11 @@ export function StandbyScreen() {
               onShow={(a) => { const b = L.geoJSON(a.geojson as any).getBounds(); if (b.isValid()) ctl.current?.map.fitBounds(b, { padding: [40, 40], maxZoom: 15 }); }} />
           </Section>
 
-          <p class="lg:hidden text-[13px] text-muted leading-snug">Map: <b class="text-[#B91C1C]">red</b> = young bamboo not covered, <b class="text-[#15803D]">green</b> = covered, soft brown = mapped burnt area, grey = compartment counted as burnt, blue circles = standby groups (number = people), orange = water tractor.</p>
+          <p class="lg:hidden text-[13px] text-muted leading-snug">Map: <b class="text-[#B91C1C]">red</b> = young bamboo not covered, <b class="text-[#15803D]">green</b> = covered, soft brown = mapped burnt area, grey = compartment counted as burnt, blue icons = people on standby (number = how many), orange = water tractor.</p>
           <p class="text-[13px] text-faint leading-snug">
-            A group covers young bamboo within {COVER_M / 1000} km (about 20 minutes on foot). Young bamboo = planted in the last 3 years.
+            People on standby cover young bamboo within {COVER_M / 1000} km (about 20 minutes on foot). Young bamboo = planted in the last 3 years.
             A compartment counts as burnt when half or more of it is burnt on the burnt-area maps; the land around it is the {AROUND_M} m outside its edge.
-            To log a group, click the map where the field says they are and type the number of people. To mark a compartment burnt, use "burnt?" in that form.
+            To log people on standby, click the map where the field says they are and type the number of people. To mark a compartment burnt, use "burnt?" in that form.
           </p>
         </div>
         )}
@@ -319,7 +316,7 @@ function FindCompartment({ comps, onGo, canEdit }: { comps: Compartment[]; onGo:
   const hits = useMemo(() => findCompartments(q, comps), [q, comps]);
   const go = (code: string) => { onGo(code); setQ(''); };
   return (
-    <div class="absolute z-[450] top-3 right-3 lg:left-1/2 lg:right-auto lg:-translate-x-1/2 w-[min(340px,calc(100%-24px))]" data-testid="find-comp">
+    <div class="absolute z-[450] top-3 right-3 w-[min(340px,calc(100%-24px))]" data-testid="find-comp">
       <div class="flex items-center gap-2 bg-card rounded-pill shadow-l2 px-4 h-12">
         <Search size={18} class="text-muted shrink-0" />
         <input class="flex-1 min-w-0 bg-transparent text-[16px] outline-none" placeholder="Go to compartment, e.g. C22" value={q}
@@ -334,7 +331,7 @@ function FindCompartment({ comps, onGo, canEdit }: { comps: Compartment[]; onGo:
           )) : <div class="px-4 py-2.5 text-[14px] text-muted">No compartment like "{q}"</div>}
         </div>
       )}
-      {!q.trim() && canEdit && <div class="mt-1.5 hidden lg:block text-center text-[13px] font-semibold text-white [text-shadow:0_1px_3px_rgba(0,0,0,.8)]">Then click the map where the group is</div>}
+      {!q.trim() && canEdit && <div class="mt-1.5 hidden lg:block text-center text-[13px] font-semibold text-white [text-shadow:0_1px_3px_rgba(0,0,0,.8)]">Then click the map where the people are</div>}
     </div>
   );
 }
@@ -346,7 +343,7 @@ const Section = ({ title, children, testid }: { title: string; children: any; te
   </section>
 );
 
-function Summary({ adv, groups }: { adv: Advice; groups: number }) {
+function Summary({ adv, spots }: { adv: Advice; spots: number }) {
   const n = adv.protect.length, un = adv.uncovered.length;
   const good = adv.ok;
   return (
@@ -356,7 +353,7 @@ function Summary({ adv, groups }: { adv: Advice; groups: number }) {
         <div class="text-[19px] font-bold leading-snug">
           {!n ? 'No young bamboo to protect' : un ? `${un} of ${n} young compartments not covered` : `All ${n} young compartments covered`}
         </div>
-        <div class="text-[15px] mt-0.5 opacity-90">{groups} {groups === 1 ? 'group' : 'groups'} · {adv.people} {adv.people === 1 ? 'person' : 'people'} · {adv.tractor.post ? 'tractor placed' : 'tractor not placed'}</div>
+        <div class="text-[15px] mt-0.5 opacity-90">{adv.people} {adv.people === 1 ? 'person' : 'people'} on standby{spots > 1 ? ` at ${spots} spots` : ''} · {adv.tractor.post ? 'tractor placed' : 'tractor not placed'}</div>
       </div>
     </div>
   );
@@ -368,21 +365,21 @@ function AdviceList({ adv, canEdit, show, addAt, onEdit }: { adv: Advice; canEdi
   for (const sg of adv.suggest) {
     items.push({
       tone: 'fire',
-      text: <>Put a group near <b>{sg.code}</b> ({sg.block}). It would cover {sg.covers.join(', ')}.</>,
-      act: <>{canEdit && <SmallBtn testid="add-here" onClick={() => addAt(sg.lat, sg.lon)}>Add group here</SmallBtn>}<SmallBtn onClick={() => show(sg.lat, sg.lon, 14)}>Show</SmallBtn></>,
+      text: <>Nobody near <b>{sg.code}</b> ({sg.block}). People there would cover {sg.covers.join(', ')}.</>,
+      act: <>{canEdit && <SmallBtn testid="add-here" onClick={() => addAt(sg.lat, sg.lon)}>Add people here</SmallBtn>}<SmallBtn onClick={() => show(sg.lat, sg.lon, 14)}>Show</SmallBtn></>,
     });
   }
   for (const p of adv.idle) {
-    items.push({ tone: 'amber', text: <>The group {p.compartment ? <>at <b>{p.compartment}</b></> : <>in {p.block ?? 'the estate'}</>} ({p.people}) is not near young bamboo.{adv.suggest[0] ? <> Could move to <b>{adv.suggest[0].code}</b>.</> : ''}</>, act: <SmallBtn onClick={() => { show(p.lat, p.lon); if (canEdit) onEdit(p); }}>Open</SmallBtn> });
+    items.push({ tone: 'amber', text: <>The {p.people === 1 ? 'person' : `${p.people} people`} {p.compartment ? <>at <b>{p.compartment}</b></> : <>in {p.block ?? 'the estate'}</>} {p.people === 1 ? 'is' : 'are'} not near young bamboo.{adv.suggest[0] ? <> Could move to <b>{adv.suggest[0].code}</b>.</> : ''}</>, act: <SmallBtn onClick={() => { show(p.lat, p.lon); if (canEdit) onEdit(p); }}>Open</SmallBtn> });
   }
-  for (const t of adv.thin) items.push({ tone: 'amber', text: <>Group {t.p.compartment ? <>at <b>{t.p.compartment}</b></> : ''}: {t.why}.</>, act: <SmallBtn onClick={() => { show(t.p.lat, t.p.lon); if (canEdit) onEdit(t.p); }}>Open</SmallBtn> });
+  for (const t of adv.thin) items.push({ tone: 'amber', text: <>{t.p.compartment ? <>At <b>{t.p.compartment}</b></> : 'Standby'}: {t.why}.</>, act: <SmallBtn onClick={() => { show(t.p.lat, t.p.lon); if (canEdit) onEdit(t.p); }}>Open</SmallBtn> });
   const tr = adv.tractor;
   if (!tr.post) items.push({ tone: 'fire', text: <>Place the <b>water tractor</b>.{tr.centre ? <> The most central spot is near <b>{tr.centre.code}</b>.</> : ''}</>, act: tr.centre && canEdit ? <SmallBtn testid="tractor-here" onClick={() => addAt(tr.centre!.lat, tr.centre!.lon, 'tractor')}>Place it there</SmallBtn> : undefined });
   else {
     if (tr.far.length) items.push({ tone: 'amber', text: <>The tractor is more than {TRACTOR_REACH_M / 1000} km from {tr.far.slice(0, 4).map((f) => f.code).join(', ')}{tr.far.length > 4 ? ` and ${tr.far.length - 4} more` : ''}.</> });
     if (tr.moveKm && tr.centre) items.push({ tone: 'amber', text: <>Moving the tractor near <b>{tr.centre.code}</b> would bring it {tr.moveKm} km closer to the furthest young bamboo.</>, act: <SmallBtn onClick={() => show(tr.centre!.lat, tr.centre!.lon, 14)}>Show</SmallBtn> });
   }
-  if (!items.length) items.push({ tone: 'ok', text: <>Deployment looks good: every young compartment has a group within {COVER_M / 1000} km and the tractor is central.</> });
+  if (!items.length) items.push({ tone: 'ok', text: <>Deployment looks good: every young compartment has people within {COVER_M / 1000} km and the tractor is central.</> });
   return (
     <>
       {items.map((it, i) => (
@@ -411,7 +408,7 @@ function Legend() {
       {row(`background:${BURNT_STYLE.fillColor};opacity:${BURNT_STYLE.fillOpacity! + 0.25}`, 'Mapped burnt area')}
       {row('background:rgba(75,85,99,.3);border:1px solid rgba(55,65,81,.5)', 'Compartment counted as burnt')}
       {row('border:2px dashed #4B5563', 'Land around burnt')}
-      <div class="flex items-center gap-2"><span class="w-4 h-4 rounded-full bg-[#1E3A8A] border-2 border-white shadow shrink-0" />Standby group (number = people)</div>
+      <div class="flex items-center gap-2"><span class="w-4 h-4 rounded-full bg-[#1E3A8A] border-2 border-white shadow shrink-0" />People on standby (number = how many)</div>
       <div class="flex items-center gap-2"><span class="w-4 h-4 rounded-[4px] bg-[#C2410C] border-2 border-white shadow shrink-0" />Water tractor</div>
     </div>
   );
@@ -519,12 +516,12 @@ function PostForm({ d, sh, check, wide, onChange, onClose, existing, onCompartme
   const kit = Object.values(d.equipment).reduce((a, v) => a + (Number(v) || 0), 0);
   const input = 'mt-1 w-full h-11 px-4 rounded-xl border border-line bg-surface text-[16px]';
   return (
-    <PanelSheet wide={wide} label={tractor ? 'Water tractor' : 'Standby group'} testid="post-form">
+    <PanelSheet wide={wide} label={tractor ? 'Water tractor' : 'People on standby'} testid="post-form">
       <div onKeyDown={onKey} class="flex-1">
         <div class="flex items-start gap-3">
           <span class={cx('w-11 h-11 rounded-full flex items-center justify-center text-white shrink-0', tractor ? 'bg-[#C2410C]' : 'bg-[#1E3A8A]')}>{tractor ? <Tractor size={21} /> : <Users size={21} />}</span>
           <div class="flex-1 min-w-0">
-            <h2 class="font-display text-[22px] leading-tight">{tractor ? 'Water tractor' : existing ? 'Standby group' : 'New standby group'}</h2>
+            <h2 class="font-display text-[22px] leading-tight">{tractor ? 'Water tractor' : existing ? 'People on standby' : 'Add people on standby'}</h2>
             <div class="text-[15px] text-muted" data-testid="post-place">{place}</div>
           </div>
           <button aria-label="Close" class="press w-10 h-10 rounded-full flex items-center justify-center text-muted" onClick={onClose}><X size={20} /></button>
@@ -561,7 +558,7 @@ function PostForm({ d, sh, check, wide, onChange, onClose, existing, onCompartme
               {EQUIPMENT.map((e) => <Stepper key={e.key} label={e.label} value={d.equipment[e.key] ?? 0} set={(v) => setD({ ...d, equipment: { ...d.equipment, [e.key]: v } })} max={20} testid={`eq-${e.key}`} compact />)}
             </div>
           )}
-          <label class="block mt-3 text-[14px] font-semibold text-muted">{tractor ? 'Driver' : 'Group leader'}</label>
+          <label class="block mt-3 text-[14px] font-semibold text-muted">{tractor ? 'Driver' : 'Leader'}</label>
           <input class={input} value={d.leader} onInput={(e) => setD({ ...d, leader: (e.target as HTMLInputElement).value })} placeholder="Name" data-testid="post-leader" />
           <label class="block mt-3 text-[14px] font-semibold text-muted">Phone or radio</label>
           <input class={input} value={d.contact} onInput={(e) => setD({ ...d, contact: (e.target as HTMLInputElement).value })} placeholder="e.g. 024 123 4567 or Radio 3" inputMode="tel" data-testid="post-contact" />
@@ -629,7 +626,7 @@ function CompartmentStatusSheet({ code, needs, season, canEdit, wide, onClose, o
         </div>
         {!canEdit && <p class="mt-3 text-[13px] text-muted">Only control (coordinators) can change this.</p>}
         {canEdit && n.need === 'protect' && (
-          <Button kind="secondary" full class="mt-4" icon={<Plus size={18} />} onClick={() => { const at = centreOf(c); onAddHere(at.lat, at.lon); }}>Add a standby group here</Button>
+          <Button kind="secondary" full class="mt-4" icon={<Plus size={18} />} onClick={() => { const at = centreOf(c); onAddHere(at.lat, at.lon); }}>Add people on standby here</Button>
         )}
       </div>
     </PanelSheet>

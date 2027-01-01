@@ -47,9 +47,9 @@ const LAYERS: { k: string; label: string; swatch: string }[] = [
   { k: 'plantain_farm', label: 'Plantain farms', swatch: 'dot:#84CC16' },
   { k: 'water', label: 'Water points', swatch: 'dot:#2563EB' },
   { k: 'camp', label: 'Camps', swatch: 'dot:#334155' },
-  { k: 'standby_post', label: 'Standby posts', swatch: 'dot:#2B2D42' },
   { k: 'crews', label: 'Crews (live)', swatch: 'ring:#2563EB' },
-  { k: 'detections', label: 'Satellite fire detections', swatch: 'diamond:#C026D3' },
+  { k: 'detections', label: 'Satellite fire alerts (last 48 h)', swatch: 'diamond:#C026D3' },
+  { k: 'closed_fires', label: 'Old fires (out or dismissed)', swatch: 'dot:#9CA3AF' },
 ];
 
 /**

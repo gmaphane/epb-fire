@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { getAll, metaGet, onDbChange } from './db';
+import { getAll, metaGet, metaSet, onDbChange } from './db';
 import type {
   Asset, Assignment, BarrierCheck, BurntArea, Compartment, CompartmentStatus, StandbyPost, FeedStatus, FuelDryness, RiskConfig, Crew, CrewPosition, FireDanger, Detection, Hazard, Incident, IncidentEvent, MapLayer, Me, Perimeter, PhotoRow, Readiness, Road, TableName,
 } from './types';
@@ -57,9 +57,9 @@ const initial: AppState = {
   theme: 'auto',
   basemap: 'satellite',
   layers: {
-    compartments: true, roads: true, firebreak: true, water: true, camp: true, crews: true, standby_post: true, detections: true,
+    compartments: true, roads: true, firebreak: true, water: true, camp: true, crews: true,
     hazards: true, // always on (not a toggle)
-    camera: false, tower: false, assembly: false, parking: false, high_risk_zone: false, camera_coverage: false, standby_route: false, burnt_area: false, waterway: false, community: false,
+    camera: false, tower: false, assembly: false, parking: false, high_risk_zone: false, camera_coverage: false, standby_route: false, burnt_area: false, detections: false, closed_fires: false, standby_post: false, waterway: false, community: false,
   },
   updateReady: null,
   overlay: null,
@@ -134,7 +134,11 @@ export async function hydrate() {
   const me = (await metaGet<Me>('me')) ?? null;
   const theme = ((await metaGet<AppState['theme']>('theme')) ?? 'auto') as AppState['theme'];
   const basemap = ((await metaGet<AppState['basemap']>('basemap')) ?? 'satellite') as AppState['basemap'];
-  const layers = { ...initial.layers, ...((await metaGet<Record<string, boolean>>('layers')) ?? {}), hazards: true };
+  const saved = (await metaGet<Record<string, boolean>>('layers')) ?? {};
+  // Jan 2027: old fire alerts start hidden (turn them on in Layers when needed); the old standby-post markers are
+  // gone (standby is logged on the Standby page now). Applied once to layer choices saved before that.
+  if (!(await metaGet<boolean>('layers_2027_01'))) { saved.detections = false; await metaSet('layers', saved); await metaSet('layers_2027_01', true); }
+  const layers = { ...initial.layers, ...saved, hazards: true, standby_post: false };
   const mapFull = (await metaGet<boolean>('mapFull')) ?? false;
   setState({ me, theme, basemap, layers, mapFull, booted: true });
 }
