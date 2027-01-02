@@ -54,6 +54,9 @@ function classify(err: { message?: string; code?: string; details?: string } | n
   if (!status || /failed to fetch|networkerror|load failed|aborted|timeout/i.test(msg)) return new RemoteError('network', msg, 0);
   if (status === 401 || /jwt/i.test(msg)) return new RemoteError('auth', msg, status);
   if (status === 409 && err?.code === '23503') return new RemoteError('dependency', msg, status);
+  // the table is not on the server yet (a new feature whose SQL has not been run): keep the rows and try again later,
+  // never park them as refused, so nothing logged in the meantime is lost
+  if (err?.code === 'PGRST205' || err?.code === '42P01' || /schema cache|does not exist/i.test(msg)) return new RemoteError('dependency', msg, status);
   if (status === 408 || status === 429 || status >= 500) return new RemoteError('server', msg, status);
   return new RemoteError('rejected', msg, status);
 }

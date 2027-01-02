@@ -173,6 +173,20 @@ export async function markFailed(item: OutboxItem, error: string, park: boolean)
   if (park) emit(item.table);
 }
 
+/** Rows parked because their table was missing on the server (before the fix above): put them back in the queue. */
+export async function requeueMissingTable() {
+  const d = await db();
+  const tx = d.transaction(['outbox'], 'readwrite');
+  const os = tx.objectStore('outbox');
+  let n = 0;
+  for (const it of (await os.getAll()) as OutboxItem[]) {
+    if (it.status === 'error' && /schema cache|does not exist|PGRST205/i.test(it.error ?? '')) { await os.put({ ...it, status: 'pending', error: null, attempts: 0 }); n++; }
+  }
+  await tx.done;
+  if (n) emit('outbox');
+  return n;
+}
+
 export async function retryParked() {
   const d = await db();
   const tx = d.transaction(['outbox'], 'readwrite');

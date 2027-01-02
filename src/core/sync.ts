@@ -15,6 +15,7 @@ import {
   pruneMissing,
   putLocalOnly,
   retryParked,
+  requeueMissingTable,
   type OutboxItem,
 } from './db';
 import { RemoteError, type Remote } from './remote';
@@ -94,6 +95,8 @@ export class SyncEngine {
     this.state = { ...this.state, ...patch };
     this.listeners.forEach((l) => l(this.state));
   }
+
+  private requeued = false;
 
   start() {
     this.timers.push(setInterval(() => void this.tick(), CONFIG.sync.tickMs));
@@ -237,6 +240,8 @@ export class SyncEngine {
       this.set({ needsAuth: true });
       return;
     }
+    // rows refused earlier only because their table did not exist yet go back in the queue (once per app start)
+    if (!this.requeued) { this.requeued = true; if (await requeueMissingTable().catch(() => 0)) await this.refreshCounts(); }
     const pushed = await this.push();
     if (pushed === 'stop') return;
     await this.pull();
