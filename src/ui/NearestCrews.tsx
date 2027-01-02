@@ -1,13 +1,14 @@
 import { Phone, Radio, Tractor, Users } from 'lucide-preact';
 import { fmtDistance } from '../core/geo';
-import { closestTo, currentShift, postsFor } from '../core/standby';
+import { closestTo, postsFor } from '../core/standby';
 import { useStore } from '../core/store';
+import { useShift } from './useShift';
 import { cx } from './kit';
 
 /** Who to call to check a fire: this shift's standby groups, the water tractor and crew sharing their location, nearest first. */
 export function NearestCrews({ lat, lon, max = 4 }: { lat: number; lon: number; max?: number }) {
   const { posts, live } = useStore((x) => ({ posts: x.standbyPosts, live: x.crewPositions }));
-  const list = closestTo(lat, lon, postsFor(posts, currentShift()), live).slice(0, max);
+  const list = closestTo(lat, lon, postsFor(posts, useShift()), live).slice(0, max);
   return (
     <section data-testid="nearest-crews">
       <h3 class="text-[12px] font-semibold uppercase tracking-wide text-muted">Closest to call</h3>

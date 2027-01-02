@@ -14,6 +14,7 @@ import { toast, useStore } from '../core/store';
 import type { BurntArea, Compartment, Shift, StandbyPost } from '../core/types';
 import { BurntImport } from './BurntImport';
 import { PanelSheet, SheetFooter, useWide } from './PanelSheet';
+import { useShift } from './useShift';
 import { Button, cx } from './kit';
 import { burntStyle, MapController } from './mapview';
 
@@ -34,7 +35,15 @@ export function StandbyScreen() {
   const canEdit = can(s.me?.role, 'dispatch');
   const wide = useWide();
   const [sh, setSh] = useState<ShiftKey>(() => currentShift());
-  const now = currentShift();
+  const now = useShift();
+  // when a new shift starts, a screen showing the shift that just ended moves on to the new one (empty until control logs it)
+  const shown = useRef(now);
+  useEffect(() => {
+    const was = shown.current;
+    shown.current = now;
+    if (was === now) return;
+    setSh((cur) => (cur.date === was.date && cur.shift === was.shift ? now : cur));
+  }, [now]);
   const isNow = sh.date === now.date && sh.shift === now.shift;
   const season = seasonOf();
   const posts = useMemo(() => postsFor(s.standbyPosts, sh), [s.standbyPosts, sh.date, sh.shift]);

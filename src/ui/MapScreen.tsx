@@ -1,6 +1,6 @@
 import { rainText } from '../core/rain';
 import { NearestCrews } from './NearestCrews';
-import { currentShift, postsFor } from '../core/standby';
+import { postsFor } from '../core/standby';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { BellRing, ChevronDown, Maximize2, Minimize2, Copy, Download, ClipboardList, Flame, Layers, LocateFixed, MapPin, MoreHorizontal, Navigation, Radio, Ruler, Satellite, Search, ShieldCheck, Trash2, Users, X } from 'lucide-preact';
 import L from 'leaflet';
@@ -15,6 +15,7 @@ import { fmtDistance, haversineM, toUtm30 } from '../core/geo';
 import { deleteIncident, moveIncident, resolveHazard } from '../core/actions';
 import { ago } from '../core/time';
 import { go, useGpsFix, useRoute } from './hooks';
+import { useShift } from './useShift';
 import { pixelHalfM, satName, satTime, satWhere } from '../core/satAlerts';
 import { barrierSentence } from '../../supabase/functions/_shared/barriers';
 import { isOpen } from '../core/flow';
@@ -157,7 +158,7 @@ export function MapScreen() {
   }, []);
   useEffect(() => { ctl.current?.setBasemap(s.basemap); }, [s.basemap]);
   const standby = useStore((x) => x.standbyPosts);
-  const shiftNow = currentShift();
+  const shiftNow = useShift();
   useEffect(() => { ctl.current?.setStandby(s.layers.crews ? postsFor(standby, shiftNow) : []); }, [standby, shiftNow.date, shiftNow.shift, s.layers.crews]);
   // stable handlers so the map doesn't redraw fire markers just because this screen re-rendered
   const handlers = useMemo(() => ({
